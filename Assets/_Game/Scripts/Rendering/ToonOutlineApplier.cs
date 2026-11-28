@@ -29,7 +29,7 @@ namespace Pucaci.Rendering
         // [TAMBAHAN] Daftar nama objek yang dikecualikan dari outline (rumput, tanaman)
         [Header("Pengecualian")]
         [Tooltip("Objek (atau parent-nya) yang namanya diawali salah satu kata ini tidak diberi outline")]
-        [SerializeField] private string[] excludeNamePrefixes = { "grass", "plant" };
+        [SerializeField] private string[] excludeNamePrefixes = { "grass", "plant", "tree" };
 
         private Material materialInstance;
         private bool isApplied;
