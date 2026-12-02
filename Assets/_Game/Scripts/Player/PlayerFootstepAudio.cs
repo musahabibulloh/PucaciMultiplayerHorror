@@ -208,7 +208,7 @@ namespace Pucaci.Player
             bool isSliding = isLocalActive && pcc.IsSliding;
             float calcSpeed = Time.deltaTime > 0.0001f ? (horizontalDist / Time.deltaTime) : 0f;
             float speed = isLocalActive ? Mathf.Max(pcc.CurrentHorizontalSpeed, calcSpeed) : calcSpeed;
-            bool isSprinting = isLocalActive ? pcc.IsSprinting : (speed > 4.5f);
+            bool isSprinting = isLocalActive ? pcc.IsSprinting : (speed > 3.3f);
 
             // 1. Deteksi mendarat setelah melompat/jatuh (Land Impact Sound)
             if (!wasGrounded && isGrounded)

@@ -3916,8 +3916,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3a7327c63ee168742b3ac148d77429a6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  walkSpeed: 3.5
-  sprintSpeed: 6.5
+  walkSpeed: 2.2
+  sprintSpeed: 4.4
   accelerationRate: 10
   decelerationRate: 8
   maxStamina: 100
@@ -3927,7 +3927,7 @@ MonoBehaviour:
   staminaRegenRate: 16
   staminaRegenDelay: 1
   exhaustionRecoveryThreshold: 0.25
-  exhaustedWalkSpeed: 2.4
+  exhaustedWalkSpeed: 1.5
   jumpHeight: 1.2
   gravity: -18
   groundCheckRadius: 0.35
@@ -3935,13 +3935,13 @@ MonoBehaviour:
   groundLayers:
     serializedVersion: 2
     m_Bits: 4294967295
-  slideSpeed: 8.5
+  slideSpeed: 5.5
   slideDuration: 1.2
   slideControllerHeight: 1
-  flightSpeed: 4.5
+  flightSpeed: 3.2
   flightVerticalSpeed: 3.5
   flightAcceleration: 12
-  ghostFlightSpeed: 6
+  ghostFlightSpeed: 4.8
   cameraRoot: {fileID: 2075501776887564133}
   lookSensitivity: 1.5
   topClamp: 85
@@ -7311,6 +7311,9 @@ MonoBehaviour:
   outlineColor: {r: 0, g: 0, b: 0, a: 1}
   applyOnStart: 1
   includeChildren: 1
+  excludeNamePrefixes:
+  - grass
+  - plant
 --- !u!1 &7428949391153598767
 GameObject:
   m_ObjectHideFlags: 0

@@ -20963,6 +20963,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b99df45b5065ebf4c84f02e7abe24727, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  mainThemeSoundtrack: {fileID: 8300000, guid: 2f73e8062ea708347b53d8e24d24607c, type: 3}
+  soundtrackVolume: 0.65
+  bgmAudioSource: {fileID: 0}
   windAudioSource: {fileID: 0}
   sfxAudioSource: {fileID: 0}
   hoverSfx: {fileID: 0}

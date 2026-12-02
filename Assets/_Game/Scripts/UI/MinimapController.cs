@@ -19,10 +19,10 @@ namespace Pucaci.UI
         [SerializeField] private float cameraHeight = 45f;
 
         [Header("Zoom Settings")]
-        [Tooltip("Ukuran ortografis saat mode follow di sudut layar (radius pandang ~20m)")]
-        [SerializeField] private float followZoom = 20f;
-        [Tooltip("Ukuran ortografis saat mode peta penuh (mencakup seluruh desa ~48m)")]
-        [SerializeField] private float fullMapZoom = 48f;
+        [Tooltip("Ukuran ortografis saat mode follow di sudut layar (radius pandang ~36m lega)")]
+        [SerializeField] private float followZoom = 36f;
+        [Tooltip("Ukuran ortografis saat mode peta penuh (mencakup seluruh desa ~60m)")]
+        [SerializeField] private float fullMapZoom = 60f;
         [Tooltip("Pusat desa untuk peta penuh")]
         [SerializeField] private Vector3 villageCenter = Vector3.zero;
 

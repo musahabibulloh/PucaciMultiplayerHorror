@@ -9,15 +9,17 @@ namespace Pucaci.Player
     [RequireComponent(typeof(Pucaci.Network.ProximityVoiceChat))]
     public class PlayerCharacterController : MonoBehaviour
     {
+        public static readonly System.Collections.Generic.List<PlayerCharacterController> ActivePlayers = new System.Collections.Generic.List<PlayerCharacterController>();
+
         [Header("Movement Speeds")]
         [Tooltip("Kecepatan jalan normal (m/s)")]
-        [SerializeField] private float walkSpeed = 3.5f;
+        [SerializeField] private float walkSpeed = 2.2f;
 
         [Tooltip("Kecepatan lari / sprint (m/s)")]
-        [SerializeField] private float sprintSpeed = 6.5f;
+        [SerializeField] private float sprintSpeed = 4.4f;
 
         [Tooltip("Akselerasi kecepatan gerakan saat mulai bergerak")]
-        [SerializeField] private float accelerationRate = 12f;
+        [SerializeField] private float accelerationRate = 10f;
 
         [Tooltip("Deselerasi kecepatan gerakan saat berhenti")]
         [SerializeField] private float decelerationRate = 8f;
@@ -45,7 +47,7 @@ namespace Pucaci.Player
         [SerializeField] private float exhaustionRecoveryThreshold = 0.25f;
 
         [Tooltip("Kecepatan jalan saat lelah / capek (m/s)")]
-        [SerializeField] private float exhaustedWalkSpeed = 2.4f;
+        [SerializeField] private float exhaustedWalkSpeed = 1.5f;
 
         [Header("Jump & Gravity")]
         [Tooltip("Tinggi lompatan (meter)")]
@@ -65,26 +67,26 @@ namespace Pucaci.Player
 
         [Header("Slide (Meluncur)")]
         [Tooltip("Kecepatan dorongan slide")]
-        [SerializeField] private float slideSpeed = 8.5f;
+        [SerializeField] private float slideSpeed = 5.5f;
 
         [Tooltip("Durasi slide dalam detik")]
-        [SerializeField] private float slideDuration = 1.2f;
+        [SerializeField] private float slideDuration = 1.0f;
 
         [Tooltip("Tinggi CharacterController saat meluncur")]
         [SerializeField] private float slideControllerHeight = 1.0f;
 
         [Header("Flight (Kuntilanak Mode)")]
         [Tooltip("Kecepatan melayang horizontal untuk karakter terbang (m/s)")]
-        [SerializeField] private float flightSpeed = 4.5f;
+        [SerializeField] private float flightSpeed = 3.2f;
 
         [Tooltip("Kecepatan terbang naik/turun (m/s)")]
-        [SerializeField] private float flightVerticalSpeed = 3.5f;
+        [SerializeField] private float flightVerticalSpeed = 3.0f;
 
         [Tooltip("Tingkat akselerasi penerbangan vertikal")]
-        [SerializeField] private float flightAcceleration = 12f;
+        [SerializeField] private float flightAcceleration = 10f;
 
         [Tooltip("Kecepatan melayang saat wujud hantu Casper aktif (m/s)")]
-        [SerializeField] private float ghostFlightSpeed = 6.0f;
+        [SerializeField] private float ghostFlightSpeed = 4.8f;
 
         private bool isFlyingCharacter = false;
         public bool IsFlyingCharacter => isFlyingCharacter;
@@ -286,6 +288,17 @@ namespace Pucaci.Player
                 if (ignoredColliders.Add(hit.collider))
                 {
                     Physics.IgnoreCollision(controller, hit.collider, true);
+                }
+            }
+
+            // Senggol pohon jagung agar tergeser secara fisik
+            if (hit.collider != null)
+            {
+                var corn = hit.collider.GetComponent<Pucaci.Props.CornPlantPhysics>() ?? hit.collider.GetComponentInParent<Pucaci.Props.CornPlantPhysics>();
+                if (corn != null)
+                {
+                    Vector3 moveDir = new Vector3(hit.moveDirection.x, 0f, hit.moveDirection.z);
+                    corn.OnPushedByCharacter(transform.position, moveDir, controller != null ? controller.radius : 0.4f);
                 }
             }
         }
@@ -681,13 +694,23 @@ namespace Pucaci.Player
             ApplyCameraPerspective();
         }
 
+        private void OnEnable()
+        {
+            if (!ActivePlayers.Contains(this))
+            {
+                ActivePlayers.Add(this);
+            }
+        }
+
         private void OnDisable()
         {
+            ActivePlayers.Remove(this);
             DisableGhostPhasing();
         }
 
         private void OnDestroy()
         {
+            ActivePlayers.Remove(this);
             DisableGhostPhasing();
         }
 

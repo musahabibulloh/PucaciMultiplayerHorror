@@ -11,6 +11,12 @@ namespace Pucaci.UI
     /// </summary>
     public class MenuAtmosphereAudio : MonoBehaviour
     {
+        [Header("Main Soundtrack")]
+        [Tooltip("Soundtrack utama horor game Pucaci (Bayang Sunyi Loop)")]
+        [SerializeField] private AudioClip mainThemeSoundtrack;
+        [SerializeField] [Range(0f, 1f)] private float soundtrackVolume = 0.65f;
+        [SerializeField] private AudioSource bgmAudioSource;
+
         [Header("Ambience Audio Sources")]
         [SerializeField] private AudioSource windAudioSource;
         [SerializeField] private AudioSource sfxAudioSource;
@@ -34,13 +40,22 @@ namespace Pucaci.UI
 
         private void SetupAudioSources()
         {
+            if (bgmAudioSource == null)
+            {
+                bgmAudioSource = gameObject.AddComponent<AudioSource>();
+                bgmAudioSource.loop = true;
+                bgmAudioSource.playOnAwake = false;
+                bgmAudioSource.spatialBlend = 0f; // 2D Stereo
+                bgmAudioSource.volume = soundtrackVolume;
+            }
+
             if (windAudioSource == null)
             {
                 windAudioSource = gameObject.AddComponent<AudioSource>();
                 windAudioSource.loop = true;
                 windAudioSource.playOnAwake = false;
                 windAudioSource.spatialBlend = 0f; // 2D Stereo
-                windAudioSource.volume = 0.45f;
+                windAudioSource.volume = 0.35f;
             }
 
             if (sfxAudioSource == null)
@@ -52,9 +67,21 @@ namespace Pucaci.UI
                 sfxAudioSource.volume = 0.75f;
             }
 
-            // Generate procedural eerie night wind & drone clip
-            if (windAudioSource.clip == null)
+            // Play the official Pucaci Horror Main Theme Soundtrack
+            if (mainThemeSoundtrack == null)
             {
+                mainThemeSoundtrack = Resources.Load<AudioClip>("Audio/MainTheme_Horror_Loop");
+            }
+
+            if (mainThemeSoundtrack != null)
+            {
+                bgmAudioSource.clip = mainThemeSoundtrack;
+                bgmAudioSource.volume = soundtrackVolume;
+                bgmAudioSource.Play();
+            }
+            else if (windAudioSource.clip == null)
+            {
+                // Fallback procedural eerie night wind
                 windAudioSource.clip = GenerateEerieNightAmbienceClip();
                 windAudioSource.Play();
             }
