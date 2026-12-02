@@ -119,10 +119,13 @@ namespace Pucaci.Player
         // Status internal
         private bool isFlashlightOn;
         private bool isGhostMode = false;
+        private bool isSuppressedBySesajen = false;
+        private bool wasOnBeforeSesajenSuppression = false;
         private float currentWeight;
         private float swayTimer;
         private Material dynamicMaterial;
         private PlayerCharacterController pcc;
+        private PlayerSesajenInteractor sesajenInteractor;
         private Vector3 smoothedAimPoint;
         private bool aimPointInitialized;
 
@@ -138,6 +141,7 @@ namespace Pucaci.Player
         private void Awake()
         {
             pcc = GetComponent<PlayerCharacterController>();
+            sesajenInteractor = GetComponent<PlayerSesajenInteractor>();
 
             // Auto-resolve tulang jika belum di-assign di Inspector
             if (rightHandBone == null || rightArmBone == null || rightForeArmBone == null)
@@ -349,8 +353,30 @@ namespace Pucaci.Player
                 }
             }
 
-            // Update transisi bobot aiming
-            float targetWeight = isFlashlightOn ? aimWeight : 0f;
+            // Matikan lampu senter saat menghancurkan/memperbaiki sesajen dan pulihkan setelah selesai/batal
+            bool isInteractingWithSesajen = (sesajenInteractor != null && sesajenInteractor.IsInteracting &&
+                (sesajenInteractor.CurrentMode == SesajenInteractionMode.Destroy || sesajenInteractor.CurrentMode == SesajenInteractionMode.Repair));
+
+            if (isInteractingWithSesajen && !isSuppressedBySesajen)
+            {
+                isSuppressedBySesajen = true;
+                wasOnBeforeSesajenSuppression = isFlashlightOn;
+                if (isFlashlightOn)
+                {
+                    SetFlashlightState(false, playSound: false);
+                }
+            }
+            else if (!isInteractingWithSesajen && isSuppressedBySesajen)
+            {
+                isSuppressedBySesajen = false;
+                if (wasOnBeforeSesajenSuppression && !isGhostMode)
+                {
+                    SetFlashlightState(true, playSound: false);
+                }
+            }
+
+            // Update transisi bobot aiming (turunkan bobot tangan senter saat menghancurkan atau memperbaiki sesajen agar animasi tangan terlihat penuh)
+            float targetWeight = (isFlashlightOn && !isInteractingWithSesajen) ? aimWeight : 0f;
             currentWeight = Mathf.MoveTowards(currentWeight, targetWeight, Time.deltaTime * transitionSpeed);
         }
 
@@ -646,7 +672,7 @@ namespace Pucaci.Player
 
         public void ToggleFlashlight()
         {
-            if (isGhostMode) return; // Mode hantu tidak memerlukan senter
+            if (isGhostMode || isSuppressedBySesajen) return; // Mode hantu / sedang interaksi sesajen tidak mengaktifkan senter
             SetFlashlightState(!isFlashlightOn, playSound: true);
         }
 

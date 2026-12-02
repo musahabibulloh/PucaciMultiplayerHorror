@@ -33,18 +33,31 @@ namespace Pucaci.Player
         [Tooltip("Layer mask untuk mendeteksi sesajen")]
         [SerializeField] private LayerMask sesajenLayers = ~0;
 
+        [Header("Process SFX")]
+        [Tooltip("SFX yang berputar selama proses menghancurkan/memperbaiki sesajen")]
+        [SerializeField] private AudioClip processSfxClip;
+        [Range(0f, 1f)]
+        [SerializeField] private float processSfxVolume = 0.6f;
+
+        private AudioSource processAudioSource;
         private CharacterModelManager modelManager;
         private PlayerRoleManager roleManager;
+        private PlayerCharacterController characterController;
         private Camera playerCamera;
         private SesajenItem currentAimSesajen;
 
         private SesajenInteractionMode currentMode = SesajenInteractionMode.None;
         private bool isInteracting = false;
+        private bool isPlayingDestroyAnim = false;
+        private bool requireReleaseBeforeRetry = false;
+        private float failedMessageTimer = 0f;
+        private Vector3 interactionStartPosition;
         private float interactionTimer = 0f;
 
         public SesajenItem CurrentAimSesajen => currentAimSesajen;
         public SesajenInteractionMode CurrentMode => currentMode;
         public bool IsInteracting => isInteracting;
+        public bool HasFailedInteraction => failedMessageTimer > 0f || requireReleaseBeforeRetry;
 
         public float InteractionProgress
         {
@@ -62,6 +75,57 @@ namespace Pucaci.Player
         {
             modelManager = GetComponent<CharacterModelManager>();
             roleManager = GetComponent<PlayerRoleManager>();
+            characterController = GetComponent<PlayerCharacterController>();
+            SetupProcessAudio();
+        }
+
+        private void SetupProcessAudio()
+        {
+            if (processAudioSource == null)
+            {
+                processAudioSource = gameObject.AddComponent<AudioSource>();
+                processAudioSource.playOnAwake = false;
+                processAudioSource.loop = true;
+                processAudioSource.spatialBlend = 0.6f;
+                processAudioSource.minDistance = 2.5f;
+                processAudioSource.maxDistance = 22.0f;
+                processAudioSource.volume = processSfxVolume;
+            }
+
+            if (processSfxClip == null)
+            {
+                processSfxClip = Resources.Load<AudioClip>("Audio/Sesajen_Process");
+            }
+        }
+
+        private void SetProcessAudioPlaying(bool play)
+        {
+            if (processAudioSource == null || processSfxClip == null)
+            {
+                SetupProcessAudio();
+            }
+
+            if (processAudioSource == null) return;
+
+            if (play)
+            {
+                if (processSfxClip != null)
+                {
+                    processAudioSource.clip = processSfxClip;
+                    processAudioSource.volume = processSfxVolume;
+                    if (!processAudioSource.isPlaying)
+                    {
+                        processAudioSource.Play();
+                    }
+                }
+            }
+            else
+            {
+                if (processAudioSource.isPlaying)
+                {
+                    processAudioSource.Stop();
+                }
+            }
         }
 
         private void Start()
@@ -88,6 +152,11 @@ namespace Pucaci.Player
                 try { isLocal = isLocalPlayer; } catch { isLocal = true; }
             }
             if (!isLocal) return;
+
+            if (failedMessageTimer > 0f)
+            {
+                failedMessageTimer = Mathf.Max(0f, failedMessageTimer - Time.deltaTime);
+            }
 
             if (playerCamera == null)
             {
@@ -220,18 +289,67 @@ namespace Pucaci.Player
 
         private void HandleInteractionInput()
         {
-            if (currentAimSesajen == null || currentMode == SesajenInteractionMode.None || currentMode == SesajenInteractionMode.BlockedMustBeHuman)
+            bool isHoldingE = CheckInteractionButton();
+
+            if (requireReleaseBeforeRetry && !isHoldingE)
+            {
+                requireReleaseBeforeRetry = false;
+            }
+
+            if (currentAimSesajen == null || currentMode == SesajenInteractionMode.None || currentMode == SesajenInteractionMode.BlockedMustBeHuman || currentMode == SesajenInteractionMode.BlockedGameNotStarted)
             {
                 ResetInteraction();
                 return;
             }
 
-            bool isHoldingE = CheckInteractionButton();
+            if (requireReleaseBeforeRetry)
+            {
+                ResetInteraction();
+                return;
+            }
 
             if (isHoldingE)
             {
-                isInteracting = true;
+                if (!isInteracting)
+                {
+                    // Jika tombol gerak masih ditekan saat baru mulai menahan E, gagalkan agar harus diam
+                    if (CheckMovementOrJumpInput())
+                    {
+                        FailInteraction();
+                        return;
+                    }
+
+                    interactionStartPosition = transform.position;
+                    isInteracting = true;
+                    interactionTimer = 0f;
+                }
+                else
+                {
+                    // Saat sedang menghancurkan/memperbaiki: jika mencoba bergerak (WASD/lompat) atau posisi bergeser, GAGAL!
+                    Vector2 curXZ = new Vector2(transform.position.x, transform.position.z);
+                    Vector2 startXZ = new Vector2(interactionStartPosition.x, interactionStartPosition.z);
+                    if (CheckMovementOrJumpInput() || Vector2.Distance(curXZ, startXZ) > 0.25f)
+                    {
+                        FailInteraction();
+                        return;
+                    }
+                }
+
                 interactionTimer += Time.deltaTime;
+
+                if (currentMode == SesajenInteractionMode.Destroy || currentMode == SesajenInteractionMode.Repair)
+                {
+                    if (!isPlayingDestroyAnim)
+                    {
+                        isPlayingDestroyAnim = true;
+                        SendDestroySesajenAnimation(true);
+                    }
+                    else if (characterController != null)
+                    {
+                        // Jaga agar karakter tetap dalam posisi duduk selama proses 10 detik berlangsung
+                        characterController.MaintainSesajenSittingLoop();
+                    }
+                }
 
                 float targetDuration = (currentMode == SesajenInteractionMode.Repair)
                     ? currentAimSesajen.RepairTime
@@ -239,6 +357,11 @@ namespace Pucaci.Player
 
                 if (interactionTimer >= targetDuration)
                 {
+                    isPlayingDestroyAnim = false;
+                    failedMessageTimer = 0f;
+                    SetProcessAudioPlaying(false);
+                    SendFinishSesajenAnimation();
+
                     if (currentMode == SesajenInteractionMode.Destroy)
                     {
                         currentAimSesajen.DestroySesajen();
@@ -259,8 +382,162 @@ namespace Pucaci.Player
             }
         }
 
+        private void FailInteraction()
+        {
+            requireReleaseBeforeRetry = true;
+            failedMessageTimer = 1.6f;
+            ResetInteraction();
+        }
+
+        private bool CheckMovementOrJumpInput()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null)
+            {
+                if (Keyboard.current.wKey.isPressed || Keyboard.current.sKey.isPressed ||
+                    Keyboard.current.aKey.isPressed || Keyboard.current.dKey.isPressed ||
+                    Keyboard.current.upArrowKey.isPressed || Keyboard.current.downArrowKey.isPressed ||
+                    Keyboard.current.leftArrowKey.isPressed || Keyboard.current.rightArrowKey.isPressed ||
+                    Keyboard.current.spaceKey.isPressed)
+                {
+                    return true;
+                }
+            }
+            if (Gamepad.current != null && Gamepad.current.leftStick.ReadValue().sqrMagnitude > 0.04f)
+            {
+                return true;
+            }
+#else
+            if (Mathf.Abs(Input.GetAxisRaw("Horizontal")) > 0.1f ||
+                Mathf.Abs(Input.GetAxisRaw("Vertical")) > 0.1f ||
+                Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.A) ||
+                Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.D) ||
+                Input.GetKey(KeyCode.Space))
+            {
+                return true;
+            }
+#endif
+            return false;
+        }
+
+        private void SendDestroySesajenAnimation(bool play)
+        {
+            SetProcessAudioPlaying(play);
+
+            if (characterController == null)
+            {
+                characterController = GetComponent<PlayerCharacterController>();
+            }
+
+            // Putar atau batalkan langsung pada klien lokal (juga berlaku untuk mode offline/singleplayer)
+            if (characterController != null)
+            {
+                if (play)
+                {
+                    characterController.TriggerDestroySesajen();
+                }
+                else
+                {
+                    characterController.CancelDestroySesajen();
+                }
+            }
+
+            // Sinkronkan animasi ke pemain lain pada mode multiplayer
+            if (netIdentity != null && (NetworkClient.active || NetworkServer.active))
+            {
+                if (NetworkServer.active && isServer)
+                {
+                    RpcSetDestroySesajenAnim(play);
+                }
+                else if (NetworkClient.active && isLocalPlayer)
+                {
+                    CmdSetDestroySesajenAnim(play);
+                }
+            }
+        }
+
+        private void SendFinishSesajenAnimation()
+        {
+            if (characterController == null)
+            {
+                characterController = GetComponent<PlayerCharacterController>();
+            }
+
+            if (characterController != null)
+            {
+                characterController.FinishDestroySesajen();
+            }
+
+            if (netIdentity != null && (NetworkClient.active || NetworkServer.active))
+            {
+                if (NetworkServer.active && isServer)
+                {
+                    RpcFinishDestroySesajenAnim();
+                }
+                else if (NetworkClient.active && isLocalPlayer)
+                {
+                    CmdFinishDestroySesajenAnim();
+                }
+            }
+        }
+
+        [Command]
+        private void CmdFinishDestroySesajenAnim()
+        {
+            RpcFinishDestroySesajenAnim();
+        }
+
+        [ClientRpc(includeOwner = false)]
+        private void RpcFinishDestroySesajenAnim()
+        {
+            SetProcessAudioPlaying(false);
+            if (characterController == null)
+            {
+                characterController = GetComponent<PlayerCharacterController>();
+            }
+            if (characterController != null)
+            {
+                characterController.FinishDestroySesajen();
+            }
+        }
+
+        [Command]
+        private void CmdSetDestroySesajenAnim(bool play)
+        {
+            RpcSetDestroySesajenAnim(play);
+        }
+
+        [ClientRpc(includeOwner = false)]
+        private void RpcSetDestroySesajenAnim(bool play)
+        {
+            SetProcessAudioPlaying(play);
+
+            if (characterController == null)
+            {
+                characterController = GetComponent<PlayerCharacterController>();
+            }
+
+            if (characterController != null)
+            {
+                if (play)
+                {
+                    characterController.TriggerDestroySesajen();
+                }
+                else
+                {
+                    characterController.CancelDestroySesajen();
+                }
+            }
+        }
+
         private void ResetInteraction()
         {
+            if (isPlayingDestroyAnim)
+            {
+                isPlayingDestroyAnim = false;
+                SendDestroySesajenAnimation(false);
+            }
+
             isInteracting = false;
             interactionTimer = 0f;
         }

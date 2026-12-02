@@ -411,6 +411,7 @@ namespace Pucaci.Player
 
         // Komponen
         private CharacterController controller;
+        private PlayerSesajenInteractor sesajenInteractor;
 
         // Status gerakan
         private float currentHorizontalSpeed;
@@ -461,6 +462,10 @@ namespace Pucaci.Player
         private static readonly int DieHash = Animator.StringToHash("Die");
         private static readonly int GetUpHash = Animator.StringToHash("GetUp");
         private static readonly int HitHash = Animator.StringToHash("Hit");
+        private static readonly int DestroySesajenHash = Animator.StringToHash("DestroySesajen");
+        private static readonly int SesajenStateHash = Animator.StringToHash("Sesajen");
+        private static readonly int IdleStateHash = Animator.StringToHash("Idle");
+        private static readonly int MovementStateHash = Animator.StringToHash("Movement");
 
         private System.Collections.Generic.HashSet<int> animatorParamHashes;
 
@@ -476,6 +481,7 @@ namespace Pucaci.Player
             }
 
             controller = GetComponent<CharacterController>();
+            sesajenInteractor = GetComponent<PlayerSesajenInteractor>();
             originalControllerHeight = controller.height;
             originalControllerRadius = controller.radius;
             originalControllerCenter = controller.center;
@@ -1001,10 +1007,17 @@ namespace Pucaci.Player
             }
         }
 
+        private bool IsLockedBySesajenInteraction()
+        {
+            if (sesajenInteractor == null) sesajenInteractor = GetComponent<PlayerSesajenInteractor>();
+            return sesajenInteractor != null && sesajenInteractor.IsInteracting;
+        }
+
         private void HandleMovement()
         {
             Vector2 moveInput = GetMoveInput();
-            if ((Pucaci.UI.MinimapController.Instance != null && Pucaci.UI.MinimapController.Instance.IsFullMapOpen) ||
+            if (IsLockedBySesajenInteraction() ||
+                (Pucaci.UI.MinimapController.Instance != null && Pucaci.UI.MinimapController.Instance.IsFullMapOpen) ||
                 (Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen))
             {
                 moveInput = Vector2.zero;
@@ -1129,8 +1142,8 @@ namespace Pucaci.Player
                 }
             }
 
-            // Eksekusi lompat jika berada di tanah
-            if (isGrounded && GetJumpInput() && !isSliding && jumpCooldownTimer <= 0f)
+            // Eksekusi lompat jika berada di tanah (terkunci saat berinteraksi dengan sesajen)
+            if (isGrounded && GetJumpInput() && !isSliding && !IsLockedBySesajenInteraction() && jumpCooldownTimer <= 0f)
             {
                 verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
                 jumpCooldownTimer = 0.2f; // Cegah deteksi tanah sesaat setelah melompat
@@ -1172,7 +1185,7 @@ namespace Pucaci.Player
 
         private void HandleSlideInput()
         {
-            if (isFlyingCharacter) return;
+            if (isFlyingCharacter || IsLockedBySesajenInteraction()) return;
 
             if (GetSlideInput() && isGrounded && !isSliding && currentHorizontalSpeed > walkSpeed * 0.8f)
             {
@@ -1371,8 +1384,8 @@ namespace Pucaci.Player
         {
             if (animator == null) return;
 
-            // Langsung deteksi apakah tombol gerakan sedang ditekan
-            Vector2 moveInput = GetMoveInput();
+            // Langsung deteksi apakah tombol gerakan sedang ditekan (nolkan saat sedang berinteraksi dengan sesajen)
+            Vector2 moveInput = IsLockedBySesajenInteraction() ? Vector2.zero : GetMoveInput();
             bool hasMoveInput = moveInput.sqrMagnitude > 0.01f;
             bool isMoving = isFlyingCharacter 
                 ? (hasMoveInput || Mathf.Abs(verticalVelocity) > 0.15f) 
@@ -1449,6 +1462,123 @@ namespace Pucaci.Player
         }
 
         #region Public Action Triggers
+        private Animator EnsureActiveAnimator()
+        {
+            var modelMgr = GetComponent<CharacterModelManager>();
+            if (modelMgr != null && modelMgr.ActiveModel != null)
+            {
+                var activeAnim = modelMgr.ActiveModel.GetComponent<Animator>() ?? modelMgr.ActiveModel.GetComponentInChildren<Animator>();
+                if (activeAnim != null && activeAnim != animator)
+                {
+                    animator = activeAnim;
+                    RefreshAnimatorParams();
+                }
+            }
+
+            if (animator == null)
+            {
+                animator = GetComponentInChildren<Animator>();
+                RefreshAnimatorParams();
+            }
+            else if (animatorParamHashes == null || animatorParamHashes.Count == 0)
+            {
+                RefreshAnimatorParams();
+            }
+
+            return animator;
+        }
+
+        private bool isMaintainingSesajenSit = false;
+        public bool IsMaintainingSesajenSit => isMaintainingSesajenSit;
+
+        public void TriggerDestroySesajen()
+        {
+            isMaintainingSesajenSit = true;
+            var anim = EnsureActiveAnimator();
+            if (anim == null || !anim.gameObject.activeInHierarchy || anim.runtimeAnimatorController == null)
+            {
+                return;
+            }
+
+            if (animatorParamHashes != null && animatorParamHashes.Contains(DestroySesajenHash))
+            {
+                anim.ResetTrigger(DestroySesajenHash);
+                anim.SetTrigger(DestroySesajenHash);
+            }
+
+            if (anim.HasState(0, SesajenStateHash))
+            {
+                anim.CrossFadeInFixedTime(SesajenStateHash, 0.12f, 0, 0f);
+            }
+        }
+
+        public void MaintainSesajenSittingLoop()
+        {
+            if (!isMaintainingSesajenSit) return;
+
+            var anim = EnsureActiveAnimator();
+            if (anim == null || !anim.gameObject.activeInHierarchy || anim.runtimeAnimatorController == null)
+            {
+                return;
+            }
+
+            if (anim.IsInTransition(0)) return;
+
+            var stateInfo = anim.GetCurrentAnimatorStateInfo(0);
+            if (stateInfo.shortNameHash == SesajenStateHash)
+            {
+                // Ulangi fase duduk/bekerja (0.24 - 0.68) sebelum klip masuk fase berdiri kembali
+                if (stateInfo.normalizedTime >= 0.68f)
+                {
+                    anim.CrossFadeInFixedTime(SesajenStateHash, 0.22f, 0, 0.24f);
+                }
+            }
+            else if (anim.HasState(0, SesajenStateHash))
+            {
+                anim.CrossFadeInFixedTime(SesajenStateHash, 0.12f, 0, 0.24f);
+            }
+        }
+
+        public void FinishDestroySesajen()
+        {
+            isMaintainingSesajenSit = false;
+        }
+
+        public bool IsPlayingSesajenAnimation()
+        {
+            var anim = EnsureActiveAnimator();
+            if (anim == null || !anim.gameObject.activeInHierarchy || anim.runtimeAnimatorController == null)
+            {
+                return false;
+            }
+
+            var currentState = anim.GetCurrentAnimatorStateInfo(0);
+            var nextState = anim.GetNextAnimatorStateInfo(0);
+            return currentState.shortNameHash == SesajenStateHash || nextState.shortNameHash == SesajenStateHash;
+        }
+
+        public void CancelDestroySesajen()
+        {
+            isMaintainingSesajenSit = false;
+            var anim = EnsureActiveAnimator();
+            if (anim == null || !anim.gameObject.activeInHierarchy || anim.runtimeAnimatorController == null)
+            {
+                return;
+            }
+
+            var currentState = anim.GetCurrentAnimatorStateInfo(0);
+            var nextState = anim.GetNextAnimatorStateInfo(0);
+            if (currentState.shortNameHash == SesajenStateHash || nextState.shortNameHash == SesajenStateHash)
+            {
+                bool isMoving = animatorParamHashes != null && animatorParamHashes.Contains(IsMovingHash) && anim.GetBool(IsMovingHash);
+                int fallbackState = isMoving ? MovementStateHash : IdleStateHash;
+                if (anim.HasState(0, fallbackState))
+                {
+                    anim.CrossFadeInFixedTime(fallbackState, 0.15f, 0);
+                }
+            }
+        }
+
         public void TriggerStumble()
         {
             SetSafeTrigger(StumbleHash);

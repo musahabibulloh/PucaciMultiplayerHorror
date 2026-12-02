@@ -18,11 +18,11 @@ namespace Pucaci.Gameplay
 
         [Header("Interaction Settings")]
         [Tooltip("Waktu yang dibutuhkan survivor untuk menghancurkan sesajen (detik)")]
-        [SerializeField] private float destructionTime = 2.5f;
+        [SerializeField] private float destructionTime = 10.0f;
         public float DestructionTime => destructionTime;
 
         [Tooltip("Waktu yang dibutuhkan Impostor (wujud manusia) untuk memperbaiki sesajen (detik)")]
-        [SerializeField] private float repairTime = 3.0f;
+        [SerializeField] private float repairTime = 10.0f;
         public float RepairTime => repairTime;
 
         [Header("Visual Elements")]
@@ -40,6 +40,12 @@ namespace Pucaci.Gameplay
         [Header("Audio Elements")]
         [SerializeField] private AudioSource ambientAudio;
         [SerializeField] private AudioSource sfxAudio;
+        [SerializeField] private AudioClip destroySfxClip;
+        [Range(0f, 1f)]
+        [SerializeField] private float destroySfxVolume = 0.85f;
+        [SerializeField] private AudioClip repairSfxClip;
+        [Range(0f, 1f)]
+        [SerializeField] private float repairSfxVolume = 0.85f;
 
         private Collider rootCollider;
         private float lightOriginalIntensity = 1.6f;
@@ -122,27 +128,30 @@ namespace Pucaci.Gameplay
 
         private void SetupAudios()
         {
-            if (ambientAudio == null)
+            // Pastikan tidak memutar suara ambien bising prosedural pada sesajen
+            if (ambientAudio != null && ambientAudio.isPlaying)
             {
-                ambientAudio = gameObject.AddComponent<AudioSource>();
-                ambientAudio.playOnAwake = true;
-                ambientAudio.loop = true;
-                ambientAudio.spatialBlend = 1.0f;
-                ambientAudio.minDistance = 1.5f;
-                ambientAudio.maxDistance = 14.0f;
-                ambientAudio.volume = 0.45f;
-                ambientAudio.clip = CreateIncenseAmbientClip();
-                ambientAudio.Play();
+                ambientAudio.Stop();
             }
 
             if (sfxAudio == null)
             {
                 sfxAudio = gameObject.AddComponent<AudioSource>();
                 sfxAudio.playOnAwake = false;
-                sfxAudio.spatialBlend = 0.8f;
-                sfxAudio.minDistance = 3.0f;
-                sfxAudio.maxDistance = 30.0f;
-                sfxAudio.volume = 0.9f;
+                sfxAudio.spatialBlend = 0.65f;
+                sfxAudio.minDistance = 4.0f;
+                sfxAudio.maxDistance = 35.0f;
+                sfxAudio.volume = 1.0f;
+            }
+
+            if (destroySfxClip == null)
+            {
+                destroySfxClip = Resources.Load<AudioClip>("Audio/Sesajen_Destroy");
+            }
+
+            if (repairSfxClip == null)
+            {
+                repairSfxClip = Resources.Load<AudioClip>("Audio/Sesajen_Repair");
             }
         }
 
@@ -332,7 +341,7 @@ namespace Pucaci.Gameplay
                 incenseSmokeParticles.Play();
             }
 
-            if (ambientAudio != null && !ambientAudio.isPlaying)
+            if (ambientAudio != null && ambientAudio.clip != null && !ambientAudio.isPlaying)
             {
                 ambientAudio.Play();
             }
@@ -356,82 +365,30 @@ namespace Pucaci.Gameplay
 
         private void PlayDestructionAudio()
         {
-            if (sfxAudio != null)
+            if (sfxAudio == null || destroySfxClip == null)
             {
-                sfxAudio.PlayOneShot(CreateDestructionSound());
+                SetupAudios();
+            }
+
+            AudioClip clipToPlay = destroySfxClip != null ? destroySfxClip : (sfxAudio != null ? sfxAudio.clip : null);
+            if (sfxAudio != null && clipToPlay != null)
+            {
+                sfxAudio.PlayOneShot(clipToPlay, destroySfxVolume);
             }
         }
 
         private void PlayRepairAudio()
         {
-            if (sfxAudio != null)
+            if (sfxAudio == null || repairSfxClip == null)
             {
-                sfxAudio.PlayOneShot(CreateRepairSound());
-            }
-        }
-
-        private static AudioClip CreateIncenseAmbientClip()
-        {
-            int sampleRate = 22050;
-            float duration = 2.0f;
-            int totalSamples = Mathf.FloorToInt(sampleRate * duration);
-            float[] samples = new float[totalSamples];
-
-            for (int i = 0; i < totalSamples; i++)
-            {
-                float t = (float)i / sampleRate;
-                float hum = Mathf.Sin(2f * Mathf.PI * 55f * t) * 0.12f;
-                float noise = (Random.value * 2f - 1f) * 0.035f;
-                samples[i] = hum + noise;
+                SetupAudios();
             }
 
-            var clip = AudioClip.Create("Sesajen_Incense_Ambient", totalSamples, 1, sampleRate, false);
-            clip.SetData(samples, 0);
-            return clip;
-        }
-
-        private static AudioClip CreateDestructionSound()
-        {
-            int sampleRate = 22050;
-            float duration = 1.2f;
-            int totalSamples = Mathf.FloorToInt(sampleRate * duration);
-            float[] samples = new float[totalSamples];
-
-            for (int i = 0; i < totalSamples; i++)
+            AudioClip clipToPlay = repairSfxClip != null ? repairSfxClip : (sfxAudio != null ? sfxAudio.clip : null);
+            if (sfxAudio != null && clipToPlay != null)
             {
-                float t = (float)i / sampleRate;
-                float env = Mathf.Exp(-t * 4.5f);
-                float boom = Mathf.Sin(2f * Mathf.PI * (110f - t * 60f) * t) * 0.6f;
-                float hiss = (Random.value * 2f - 1f) * 0.3f * Mathf.Exp(-t * 2.5f);
-                samples[i] = (boom + hiss) * env;
+                sfxAudio.PlayOneShot(clipToPlay, repairSfxVolume);
             }
-
-            var clip = AudioClip.Create("Sesajen_Destroy_SFX", totalSamples, 1, sampleRate, false);
-            clip.SetData(samples, 0);
-            return clip;
-        }
-
-        private static AudioClip CreateRepairSound()
-        {
-            int sampleRate = 22050;
-            float duration = 2.0f;
-            int totalSamples = Mathf.FloorToInt(sampleRate * duration);
-            float[] samples = new float[totalSamples];
-
-            // Suara mistis pemulihan sesajen (harmonik spiritual berpadu desis kemenyan hangat)
-            for (int i = 0; i < totalSamples; i++)
-            {
-                float t = (float)i / sampleRate;
-                float env = Mathf.Exp(-t * 1.5f);
-                float tone1 = Mathf.Sin(2f * Mathf.PI * 440f * t) * 0.4f;
-                float tone2 = Mathf.Sin(2f * Mathf.PI * 660f * t) * 0.25f;
-                float shimmer = Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.15f * Mathf.Sin(2f * Mathf.PI * 6f * t);
-                samples[i] = (tone1 + tone2 + shimmer) * env;
-            }
-
-            var clip = AudioClip.Create("Sesajen_Repair_SFX", totalSamples, 1, sampleRate, false);
-            clip.SetData(samples, 0);
-            return clip;
         }
     }
 }

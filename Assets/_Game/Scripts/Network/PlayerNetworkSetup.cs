@@ -335,6 +335,10 @@ namespace Pucaci.Network
                 if (characterController != null)
                 {
                     characterController.UpdateRemoteMovement(delta, Time.deltaTime);
+                    if (characterController.IsMaintainingSesajenSit)
+                    {
+                        characterController.MaintainSesajenSittingLoop();
+                    }
                 }
             }
         }

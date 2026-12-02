@@ -94,8 +94,8 @@ MonoBehaviour:
   syncDirection: 0
   syncMode: 0
   syncInterval: 0
-  destructionTime: 2.5
-  repairTime: 3
+  destructionTime: 10
+  repairTime: 10
   visualContainer: {fileID: 8575732865706688946}
   candleLight: {fileID: 7684724552464597016}
   incenseSmokeParticles: {fileID: 559982485274182065}

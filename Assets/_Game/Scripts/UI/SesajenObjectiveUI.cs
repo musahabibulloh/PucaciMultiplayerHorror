@@ -455,8 +455,16 @@ namespace Pucaci.UI
 
                 if (crosshairPromptText != null)
                 {
-                    crosshairPromptText.text = isRepair ? "<b>[TAHAN E] PERBAIKI SESAJEN</b>" : "<b>[TAHAN E] HANCURKAN SESAJEN</b>";
-                    crosshairPromptText.color = isRepair ? new Color(0.8f, 0.6f, 1.0f, 0.95f) : new Color(1.0f, 0.95f, 0.85f, 0.9f);
+                    if (localInteractor.HasFailedInteraction)
+                    {
+                        string failAction = isRepair ? "PERBAIKAN" : "PENGHANCURAN";
+                        crosshairPromptText.text = $"<color=#FF4444><b>{failAction} GAGAL! JANGAN BERGERAK (TAHAN E LAGI)</b></color>";
+                    }
+                    else
+                    {
+                        crosshairPromptText.text = isRepair ? "<b>[TAHAN E] PERBAIKI SESAJEN</b>" : "<b>[TAHAN E] HANCURKAN SESAJEN</b>";
+                        crosshairPromptText.color = isRepair ? new Color(0.8f, 0.6f, 1.0f, 0.95f) : new Color(1.0f, 0.95f, 0.85f, 0.9f);
+                    }
                 }
             }
         }
