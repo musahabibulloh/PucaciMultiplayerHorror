@@ -65,7 +65,7 @@ namespace Pucaci.Inventory
                 case ItemType.Keris:
                     config.itemName = "Keris Pusaka";
                     config.itemDescription = "Senjata pusaka jarak dekat. Melukai hantu saat berwujud padat (tidak berkhasiat saat hantu menghilang).";
-                    config.cooldown = 1.2f;
+                    config.cooldown = 0.28f;
                     config.range = 2.4f;
                     config.damage = 35f;
                     break;
@@ -86,6 +86,14 @@ namespace Pucaci.Inventory
                     config.damage = 25f;
                     config.projectileSpeed = 24f;
                     break;
+
+                case ItemType.Flashlight:
+                    config.itemName = "Senter";
+                    config.itemDescription = "Senter bawaan penerang kegelapan. Tekan [1] untuk pegang/simpan, [F] atau [Klik Kiri] untuk menyalakan.";
+                    config.cooldown = 0.15f;
+                    config.range = 0f;
+                    config.damage = 0f;
+                    break;
             }
 
             return config;
@@ -99,6 +107,7 @@ namespace Pucaci.Inventory
                 ItemType.Keris => "Keris Pusaka",
                 ItemType.Totem => "Jimat Perlindungan",
                 ItemType.Tulup => "Tulup Bawang Putih",
+                ItemType.Flashlight => "Senter",
                 _ => "Item"
             };
         }

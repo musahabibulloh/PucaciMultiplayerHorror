@@ -157,7 +157,11 @@ namespace Pucaci.UI
         public void OpenMenu(PlayerRoleManager roleMgr)
         {
             activeRoleManager = roleMgr;
-            if (activeRoleManager == null) return;
+            if (activeRoleManager == null || !activeRoleManager.EnableMultiDisguiseSwitching)
+            {
+                CloseMenu();
+                return;
+            }
 
             if (panelRoot == null)
             {

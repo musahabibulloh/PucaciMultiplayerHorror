@@ -11,6 +11,7 @@ namespace Pucaci.Inventory
         Kentongan = 1,
         Keris = 2,
         Totem = 3,
-        Tulup = 4
+        Tulup = 4,
+        Flashlight = 5
     }
 }

@@ -51,6 +51,14 @@ namespace Pucaci.UI
         private CharacterModelManager localModelManager;
         private float splashTimer = 6.0f;
 
+        // Skill Check UI elements
+        private GameObject skillCheckRoot;
+        private Image skillCheckBgImage;
+        private RectTransform skillCheckZoneRect;
+        private Image skillCheckZoneImage;
+        private RectTransform skillCheckNeedleRect;
+        private TextMeshProUGUI skillCheckLabel;
+
         private void Awake()
         {
             if (Instance == null) Instance = this;
@@ -96,6 +104,11 @@ namespace Pucaci.UI
             if (crosshairRadialRing == null || crosshairRadialRingBG == null)
             {
                 EnsureCrosshairRadialRing();
+            }
+
+            if (skillCheckRoot == null)
+            {
+                EnsureSkillCheckUI(ResolveSkillCheckParent());
             }
 
             if (localInteractor == null)
@@ -168,7 +181,11 @@ namespace Pucaci.UI
                 }
                 if (roleSplashDesc != null)
                 {
-                    roleSplashDesc.text = $"Kamu menyamar sebagai <b>{disguise}</b>!\n<b>[X] Menu Penyamaran | [T] Wujud Kuntilanak</b>\nBunuh semua karakter sebelum seluruh sesajen dihancurkan!";
+                    bool multiDisguise = (localRoleManager != null && localRoleManager.EnableMultiDisguiseSwitching);
+                    string transformHint = multiDisguise
+                        ? "<b>[X] Menu Penyamaran | [T] Wujud Kuntilanak</b>"
+                        : "<b>[T] Berubah ke Wujud Kuntilanak</b>";
+                    roleSplashDesc.text = $"Kamu menyamar sebagai <b>{disguise}</b>!\n{transformHint}\nBunuh semua karakter sebelum seluruh sesajen dihancurkan!";
                 }
             }
             else
@@ -201,7 +218,7 @@ namespace Pucaci.UI
         {
             if (transformHUDPanel == null) return;
 
-            if (localRoleManager == null || !localRoleManager.IsImpostor)
+            if (localRoleManager == null || !localRoleManager.IsImpostor || GhostSkillHUDUI.Instance != null)
             {
                 transformHUDPanel.SetActive(false);
                 return;
@@ -226,9 +243,12 @@ namespace Pucaci.UI
                     formLabel = $"<color=#00FFAA><b>{charName.ToUpper()} (Meniru)</b></color>";
                 }
 
+                string transformKeys = localRoleManager.EnableMultiDisguiseSwitching
+                    ? "[1] Laras  [2] Mamat  [3] Vincent  [T] Kunti"
+                    : "[T] Ganti Wujud";
                 string cdLabel = cd > 0.05f
                     ? $"<color=#FF6666>Cooldown: {cd:F1}s</color>"
-                    : $"<color=#FFFF00>[1] Laras  [2] Mamat  [3] Vincent  [T] Kunti</color>";
+                    : $"<color=#FFFF00>{transformKeys}</color>";
 
                 transformHUDText.text = $"Wujud: {formLabel} | {cdLabel}";
             }
@@ -320,6 +340,92 @@ namespace Pucaci.UI
                 crosshairPromptText.text = "<b>[TAHAN E]</b>";
                 crosshairPromptText.enabled = false;
             }
+
+            EnsureSkillCheckUI(crosshair.transform);
+        }
+
+        private Transform ResolveSkillCheckParent()
+        {
+            var crosshair = GameObject.Find("CrosshairDot");
+            if (crosshair != null) return crosshair.transform;
+            if (crosshairPromptText != null && crosshairPromptText.transform.parent != null) return crosshairPromptText.transform.parent;
+            if (crosshairRadialRing != null && crosshairRadialRing.transform.parent != null) return crosshairRadialRing.transform.parent;
+            var canvas = GetComponentInParent<Canvas>() ?? FindObjectOfType<Canvas>();
+            return canvas != null ? canvas.transform : null;
+        }
+
+        private void EnsureSkillCheckUI(Transform crosshairTransform)
+        {
+            if (skillCheckRoot != null || crosshairTransform == null) return;
+
+            var existing = crosshairTransform.Find("SesajenSkillCheckBar");
+            if (existing != null)
+            {
+                skillCheckRoot = existing.gameObject;
+                skillCheckBgImage = skillCheckRoot.GetComponent<Image>();
+                var z = existing.Find("TargetZone");
+                if (z != null)
+                {
+                    skillCheckZoneRect = z.GetComponent<RectTransform>();
+                    skillCheckZoneImage = z.GetComponent<Image>();
+                }
+                var n = existing.Find("Needle");
+                if (n != null) skillCheckNeedleRect = n.GetComponent<RectTransform>();
+                var l = existing.Find("Label");
+                if (l != null) skillCheckLabel = l.GetComponent<TextMeshProUGUI>();
+                return;
+            }
+
+            skillCheckRoot = new GameObject("SesajenSkillCheckBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            skillCheckRoot.transform.SetParent(crosshairTransform, false);
+            var rootRt = skillCheckRoot.GetComponent<RectTransform>();
+            rootRt.anchorMin = new Vector2(0.5f, 0.5f);
+            rootRt.anchorMax = new Vector2(0.5f, 0.5f);
+            rootRt.anchoredPosition = new Vector2(0f, -68f);
+            rootRt.sizeDelta = new Vector2(260f, 18f);
+
+            skillCheckBgImage = skillCheckRoot.GetComponent<Image>();
+            skillCheckBgImage.color = new Color(0.08f, 0.08f, 0.1f, 0.85f);
+            skillCheckBgImage.raycastTarget = false;
+
+            // Target Zone
+            var zoneObj = new GameObject("TargetZone", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            zoneObj.transform.SetParent(skillCheckRoot.transform, false);
+            skillCheckZoneRect = zoneObj.GetComponent<RectTransform>();
+            skillCheckZoneRect.anchorMin = new Vector2(0.5f, 0f);
+            skillCheckZoneRect.anchorMax = new Vector2(0.72f, 1f);
+            skillCheckZoneRect.offsetMin = new Vector2(0f, 2f);
+            skillCheckZoneRect.offsetMax = new Vector2(0f, -2f);
+            skillCheckZoneImage = zoneObj.GetComponent<Image>();
+            skillCheckZoneImage.color = new Color(0.2f, 0.9f, 0.45f, 0.9f);
+            skillCheckZoneImage.raycastTarget = false;
+
+            // Moving Needle
+            var needleObj = new GameObject("Needle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            needleObj.transform.SetParent(skillCheckRoot.transform, false);
+            skillCheckNeedleRect = needleObj.GetComponent<RectTransform>();
+            skillCheckNeedleRect.anchorMin = new Vector2(0f, 0f);
+            skillCheckNeedleRect.anchorMax = new Vector2(0f, 1f);
+            skillCheckNeedleRect.sizeDelta = new Vector2(5f, 6f);
+            skillCheckNeedleRect.anchoredPosition = Vector2.zero;
+            var needleImg = needleObj.GetComponent<Image>();
+            needleImg.color = Color.white;
+            needleImg.raycastTarget = false;
+
+            // Prompt Label
+            var labelObj = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            labelObj.transform.SetParent(skillCheckRoot.transform, false);
+            var labelRt = labelObj.GetComponent<RectTransform>();
+            labelRt.anchorMin = new Vector2(0.5f, 0f);
+            labelRt.anchorMax = new Vector2(0.5f, 0f);
+            labelRt.anchoredPosition = new Vector2(0f, -18f);
+            labelRt.sizeDelta = new Vector2(340f, 22f);
+            skillCheckLabel = labelObj.GetComponent<TextMeshProUGUI>();
+            skillCheckLabel.fontSize = 12f;
+            skillCheckLabel.alignment = TextAlignmentOptions.Center;
+            skillCheckLabel.raycastTarget = false;
+
+            skillCheckRoot.SetActive(false);
         }
 
         private static Sprite CreateProceduralRingSprite(int size, float ringWidth)
@@ -414,7 +520,9 @@ namespace Pucaci.UI
                 if (crosshairPromptText != null)
                 {
                     crosshairPromptText.enabled = true;
-                    crosshairPromptText.text = "<color=#FF6666><b>[1 / 2 / 3 / T] Berubah Ke Manusia Untuk Memperbaiki</b></color>";
+                    bool multiDisguise = (localRoleManager != null && localRoleManager.EnableMultiDisguiseSwitching);
+                    string keysPrompt = multiDisguise ? "[1 / 2 / 3 / T]" : "[T / 5]";
+                    crosshairPromptText.text = $"<color=#FF6666><b>{keysPrompt} Berubah Ke Manusia Untuk Memperbaiki</b></color>";
                 }
                 return;
             }
@@ -444,9 +552,15 @@ namespace Pucaci.UI
                     crosshairPromptText.text = $"<b>{actionLabel} {percent}%</b>";
                     crosshairPromptText.color = isRepair ? new Color(0.3f, 0.9f, 1f, 1f) : new Color(1f, 0.75f, 0.2f, 1f);
                 }
+
+                UpdateSkillCheckUI();
             }
             else
             {
+                if (skillCheckRoot != null && skillCheckRoot.activeSelf)
+                {
+                    skillCheckRoot.SetActive(false);
+                }
                 if (crosshairRadialRing != null)
                 {
                     crosshairRadialRing.fillAmount = 0f;
@@ -478,6 +592,70 @@ namespace Pucaci.UI
                 crosshairRadialRing.fillAmount = 0f;
             }
             if (crosshairPromptText != null) crosshairPromptText.enabled = false;
+            if (skillCheckRoot != null && skillCheckRoot.activeSelf) skillCheckRoot.SetActive(false);
+        }
+
+        private void UpdateSkillCheckUI()
+        {
+            if (skillCheckRoot == null)
+            {
+                EnsureSkillCheckUI(ResolveSkillCheckParent());
+            }
+            if (skillCheckRoot == null || localInteractor == null) return;
+
+            bool active = localInteractor.IsSkillCheckActive;
+            int feedback = localInteractor.SkillCheckFeedbackState;
+
+            if (!active && feedback == 0)
+            {
+                if (skillCheckRoot.activeSelf) skillCheckRoot.SetActive(false);
+                return;
+            }
+
+            if (!skillCheckRoot.activeSelf) skillCheckRoot.SetActive(true);
+
+            if (active)
+            {
+                if (skillCheckBgImage != null) skillCheckBgImage.color = new Color(0.08f, 0.08f, 0.1f, 0.85f);
+                if (skillCheckZoneImage != null) skillCheckZoneImage.color = new Color(0.2f, 0.9f, 0.45f, 0.9f);
+
+                if (skillCheckZoneRect != null)
+                {
+                    skillCheckZoneRect.anchorMin = new Vector2(localInteractor.SkillCheckZoneStart, 0f);
+                    skillCheckZoneRect.anchorMax = new Vector2(localInteractor.SkillCheckZoneEnd, 1f);
+                }
+
+                if (skillCheckNeedleRect != null)
+                {
+                    float n = Mathf.Clamp01(localInteractor.SkillCheckNeedle);
+                    skillCheckNeedleRect.anchorMin = new Vector2(n, 0f);
+                    skillCheckNeedleRect.anchorMax = new Vector2(n, 1f);
+                }
+
+                if (skillCheckLabel != null)
+                {
+                    skillCheckLabel.text = "<b>[SPACE / KLIK KIRI]</b> TEPAT DI ZONA HIJAU!";
+                    skillCheckLabel.color = new Color(1f, 0.95f, 0.75f, 1f);
+                }
+            }
+            else if (feedback > 0)
+            {
+                if (skillCheckBgImage != null) skillCheckBgImage.color = new Color(0.1f, 0.35f, 0.18f, 0.9f);
+                if (skillCheckLabel != null)
+                {
+                    skillCheckLabel.text = "<b>BERHASIL! PROSES DIPERCEPAT!</b>";
+                    skillCheckLabel.color = new Color(0.35f, 1f, 0.55f, 1f);
+                }
+            }
+            else
+            {
+                if (skillCheckBgImage != null) skillCheckBgImage.color = new Color(0.42f, 0.08f, 0.08f, 0.92f);
+                if (skillCheckLabel != null)
+                {
+                    skillCheckLabel.text = "<b>MELESET! SUARA KERAS MEMBOCORKAN POSISI!</b>";
+                    skillCheckLabel.color = new Color(1f, 0.35f, 0.35f, 1f);
+                }
+            }
         }
 
         public void ShowSurvivorVictoryScreen()

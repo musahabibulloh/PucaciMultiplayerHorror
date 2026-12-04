@@ -16,6 +16,11 @@ namespace Pucaci.Player
     [RequireComponent(typeof(PlayerRoleManager))]
     public class KuntilanakLightSabotage : NetworkBehaviour
     {
+        [Header("Feature Toggle")]
+        [Tooltip("Aktifkan/nonaktifkan fitur sabotase lampu desa oleh Kuntilanak")]
+        [SerializeField] private bool enableSabotageFeature = false;
+        public bool EnableSabotageFeature => enableSabotageFeature;
+
         [Header("Keybinding")]
         [Tooltip("Tombol aktivasi skill sabotase lampu desa")]
 #if ENABLE_INPUT_SYSTEM
@@ -64,6 +69,8 @@ namespace Pucaci.Player
             // Hanya diproses untuk pemain lokal
             if (!isLocalPlayer) return;
 
+            if (!enableSabotageFeature) return;
+
             // Bisa digunakan oleh Kuntilanak (Impostor) baik saat wujud Kuntilanak maupun saat masih menyamar dalam wujud manusia
             if (roleManager == null) roleManager = GetComponent<PlayerRoleManager>();
             if (roleManager == null || !roleManager.IsImpostor)
@@ -96,6 +103,8 @@ namespace Pucaci.Player
 
         public bool CanUseSkill()
         {
+            if (!enableSabotageFeature) return false;
+
             if (roleManager == null) roleManager = GetComponent<PlayerRoleManager>();
             if (roleManager == null || !roleManager.IsImpostor)
             {
@@ -121,6 +130,8 @@ namespace Pucaci.Player
         [Command]
         private void CmdTriggerSabotage()
         {
+            if (!enableSabotageFeature) return;
+
             if (roleManager == null) roleManager = GetComponent<PlayerRoleManager>();
             if (roleManager == null || !roleManager.IsImpostor)
             {

@@ -21,9 +21,11 @@ namespace Pucaci.Inventory
         // Target pickup: ~0.40m; Target hand: ~0.36m (bilah keris mengarah ke depan/atas)
         public static readonly Vector3 KerisPickupScale = Vector3.one * 0.0128f;
         public static readonly Vector3 KerisPickupOffset = new Vector3(0.005f, -0.125f, 0f);
-        public static readonly Vector3 KerisHandScale = Vector3.one * 0.0115f;
-        public static readonly Vector3 KerisHandPos = new Vector3(0.02f, 0.07f, 0.04f);
-        public static readonly Vector3 KerisHandRot = new Vector3(-85f, 0f, 0f); // Bilah mengarah ke depan
+        public static readonly Vector3 KerisHandScale = new Vector3(0.0312f, 0.0172f, 0.0163f);
+        public static readonly Vector3 KerisHandPos = new Vector3(-0.0880f, 0.2210f, 0.0560f);
+        public static readonly Vector3 KerisHandRot = new Vector3(25.33f, 318.49f, 65.68f); // Bilah mengarah ke depan
+        public static readonly Vector3 KerisVincentHandPos = new Vector3(-0.0750f, 0.1850f, 0.0160f);
+        public static readonly Vector3 KerisVincentHandRot = new Vector3(342.98f, 142.38f, 292.91f);
 
         // 3. Totem: mesh max dim = 11.92m, center = (0.23, 0.67, -1.51)
         // Target pickup: ~0.22m; Target hand: ~0.18m (di telapak tangan)
@@ -91,6 +93,11 @@ namespace Pucaci.Inventory
 
         public static void ApplyHandTransform(GameObject modelObj, ItemType type)
         {
+            ApplyHandTransform(modelObj, type, Pucaci.Player.CharacterType.PakMamat);
+        }
+
+        public static void ApplyHandTransform(GameObject modelObj, ItemType type, Pucaci.Player.CharacterType charType)
+        {
             if (modelObj == null) return;
             switch (type)
             {
@@ -101,8 +108,18 @@ namespace Pucaci.Inventory
                     break;
                 case ItemType.Keris:
                     modelObj.transform.localScale = KerisHandScale;
-                    modelObj.transform.localPosition = KerisHandPos;
-                    modelObj.transform.localRotation = Quaternion.Euler(KerisHandRot);
+                    if (charType == Pucaci.Player.CharacterType.PakVincent ||
+                        charType == Pucaci.Player.CharacterType.Rocky ||
+                        charType == Pucaci.Player.CharacterType.Laras)
+                    {
+                        modelObj.transform.localPosition = KerisVincentHandPos;
+                        modelObj.transform.localRotation = Quaternion.Euler(KerisVincentHandRot);
+                    }
+                    else
+                    {
+                        modelObj.transform.localPosition = KerisHandPos;
+                        modelObj.transform.localRotation = Quaternion.Euler(KerisHandRot);
+                    }
                     break;
                 case ItemType.Totem:
                     modelObj.transform.localScale = TotemHandScale;

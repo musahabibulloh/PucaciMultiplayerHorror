@@ -11,6 +11,9 @@ namespace Pucaci.Inventory
     public class PlayerItemAnimator : MonoBehaviour
     {
         private Coroutine activeAnimationCoroutine;
+        private Transform activeItemTransform;
+        private Vector3 activeOrigPos;
+        private Quaternion activeOrigRot;
 
         public bool IsPlayingAnimation => activeAnimationCoroutine != null;
 
@@ -23,9 +26,18 @@ namespace Pucaci.Inventory
             {
                 StopCoroutine(activeAnimationCoroutine);
                 activeAnimationCoroutine = null;
+                if (activeItemTransform != null)
+                {
+                    activeItemTransform.localPosition = activeOrigPos;
+                    activeItemTransform.localRotation = activeOrigRot;
+                }
             }
 
             if (handItemObj == null) return;
+
+            activeItemTransform = handItemObj.transform;
+            activeOrigPos = activeItemTransform.localPosition;
+            activeOrigRot = activeItemTransform.localRotation;
 
             switch (type)
             {

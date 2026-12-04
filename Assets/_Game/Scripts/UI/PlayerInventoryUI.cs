@@ -109,9 +109,9 @@ namespace Pucaci.UI
                 }
             }
 
-            // Jika HUD skill hantu aktif, letakkan slot inventory di atas Ghost HUD (Y = 158)
-            // Jika Survivor normal (tanpa Ghost HUD), letakkan tepat di atas health bar (Y = 36)
-            float targetY = isGhostHudVisible ? 158f : 36f;
+            // Jika HUD skill hantu aktif, letakkan slot inventory tepat di atas Ghost HUD (Y = 190)
+            // Jika Survivor normal (tanpa Ghost HUD), letakkan rapi di atas health/stamina bar (Y = 54)
+            float targetY = isGhostHudVisible ? 190f : 54f;
             if (Mathf.Abs(slotsContainer.anchoredPosition.y - targetY) > 0.5f)
             {
                 slotsContainer.anchoredPosition = new Vector2(0f, targetY);

@@ -119,6 +119,7 @@ namespace Pucaci.Player
         // Status internal
         private bool isFlashlightOn;
         private bool isGhostMode = false;
+        private bool isEquippedInHand = true;
         private bool isSuppressedBySesajen = false;
         private bool wasOnBeforeSesajenSuppression = false;
         private float currentWeight;
@@ -126,6 +127,7 @@ namespace Pucaci.Player
         private Material dynamicMaterial;
         private PlayerCharacterController pcc;
         private PlayerSesajenInteractor sesajenInteractor;
+        private Pucaci.Inventory.PlayerInventory playerInventory;
         private Vector3 smoothedAimPoint;
         private bool aimPointInitialized;
 
@@ -142,6 +144,7 @@ namespace Pucaci.Player
         {
             pcc = GetComponent<PlayerCharacterController>();
             sesajenInteractor = GetComponent<PlayerSesajenInteractor>();
+            playerInventory = GetComponent<Pucaci.Inventory.PlayerInventory>();
 
             // Auto-resolve tulang jika belum di-assign di Inspector
             if (rightHandBone == null || rightArmBone == null || rightForeArmBone == null)
@@ -327,7 +330,17 @@ namespace Pucaci.Player
                 }
             }
 
-            SetFlashlightState(isFlashlightOn, playSound: false);
+            if (playerInventory != null && playerInventory.SlotCount > 0)
+            {
+                isEquippedInHand = playerInventory.IsItemEquipped(Pucaci.Inventory.ItemType.Flashlight);
+            }
+
+            if (flashlightTransform != null)
+            {
+                flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode);
+            }
+
+            SetFlashlightState(isFlashlightOn && isEquippedInHand, playSound: false);
         }
 
         private void Update()
@@ -375,9 +388,15 @@ namespace Pucaci.Player
                 }
             }
 
-            // Update transisi bobot aiming (turunkan bobot tangan senter saat menghancurkan atau memperbaiki sesajen agar animasi tangan terlihat penuh)
-            float targetWeight = (isFlashlightOn && !isInteractingWithSesajen) ? aimWeight : 0f;
-            currentWeight = Mathf.MoveTowards(currentWeight, targetWeight, Time.deltaTime * transitionSpeed);
+            bool isAttacking = (pcc != null && pcc.IsPlayingAttackAnimation());
+            bool isHoldingHandItem = (!isGhostMode && playerInventory != null &&
+                playerInventory.EquippedItem != Pucaci.Inventory.ItemType.None &&
+                playerInventory.EquippedItem != Pucaci.Inventory.ItemType.Flashlight);
+
+            // Update transisi bobot aiming (turunkan bobot tangan saat berinteraksi sesajen atau sedang mengayun serangan keris)
+            float targetWeight = ((isFlashlightOn && isEquippedInHand) || isHoldingHandItem) && !isInteractingWithSesajen && !isAttacking ? aimWeight : 0f;
+            float speed = isAttacking ? Mathf.Max(transitionSpeed, 12f) : transitionSpeed;
+            currentWeight = Mathf.MoveTowards(currentWeight, targetWeight, Time.deltaTime * speed);
         }
 
         private void LateUpdate()
@@ -495,8 +514,8 @@ namespace Pucaci.Player
                     SolveTwoBoneIK(rightArmBone, rightForeArmBone, rightHandBone, targetHandPos, elbowHint, currentWeight);
                 }
 
-                // Posisikan senter terkunci rapat di dalam genggaman tangan
-                if (flashlightTransform != null)
+                // Posisikan senter terkunci rapat di dalam genggaman tangan (hanya saat memegang senter)
+                if (flashlightTransform != null && isEquippedInHand)
                 {
                     if (hasInitialFlashlightTransform)
                     {
@@ -664,7 +683,28 @@ namespace Pucaci.Player
         public void SetGhostMode(bool ghost)
         {
             isGhostMode = ghost;
+            if (flashlightTransform != null)
+            {
+                flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode);
+            }
             if (isGhostMode)
+            {
+                SetFlashlightState(false, playSound: false);
+            }
+        }
+
+        public void SetEquippedInHand(bool equipped)
+        {
+            isEquippedInHand = equipped;
+            if (flashlightTransform != null)
+            {
+                flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode);
+            }
+            if (isEquippedInHand && !isGhostMode && !isSuppressedBySesajen)
+            {
+                SetFlashlightState(true, playSound: true);
+            }
+            else if (!isEquippedInHand)
             {
                 SetFlashlightState(false, playSound: false);
             }
@@ -672,13 +712,13 @@ namespace Pucaci.Player
 
         public void ToggleFlashlight()
         {
-            if (isGhostMode || isSuppressedBySesajen) return; // Mode hantu / sedang interaksi sesajen tidak mengaktifkan senter
+            if (isGhostMode || isSuppressedBySesajen || !isEquippedInHand) return; // Mode hantu / sedang interaksi sesajen / senter tidak dipegang tidak mengaktifkan senter
             SetFlashlightState(!isFlashlightOn, playSound: true);
         }
 
         public void SetFlashlightState(bool on, bool playSound = true)
         {
-            if (isGhostMode && on) return;
+            if ((isGhostMode || !isEquippedInHand) && on) return;
             isFlashlightOn = on;
 
             if (spotLight != null)

@@ -18,11 +18,11 @@ namespace Pucaci.Gameplay
 
         [Header("Interaction Settings")]
         [Tooltip("Waktu yang dibutuhkan survivor untuk menghancurkan sesajen (detik)")]
-        [SerializeField] private float destructionTime = 10.0f;
+        [SerializeField] private float destructionTime = 18.0f;
         public float DestructionTime => destructionTime;
 
         [Tooltip("Waktu yang dibutuhkan Impostor (wujud manusia) untuk memperbaiki sesajen (detik)")]
-        [SerializeField] private float repairTime = 10.0f;
+        [SerializeField] private float repairTime = 18.0f;
         public float RepairTime => repairTime;
 
         [Header("Visual Elements")]
@@ -47,6 +47,15 @@ namespace Pucaci.Gameplay
         [Range(0f, 1f)]
         [SerializeField] private float repairSfxVolume = 0.85f;
 
+        [Header("Skill Check Noise Alert")]
+        [SerializeField] private AudioClip skillCheckFailNoiseClip;
+        [Range(0f, 1f)]
+        [SerializeField] private float skillCheckFailNoiseVolume = 1.0f;
+        [SerializeField] private float skillCheckFailNoiseMaxDistance = 65.0f;
+        [SerializeField] private float noiseFlashDuration = 0.7f;
+
+        private AudioSource noiseAlertAudio;
+        private float noiseFlashTimer = 0f;
         private Collider rootCollider;
         private float lightOriginalIntensity = 1.6f;
         private float flickerSeed;
@@ -153,16 +162,44 @@ namespace Pucaci.Gameplay
             {
                 repairSfxClip = Resources.Load<AudioClip>("Audio/Sesajen_Repair");
             }
+
+            if (noiseAlertAudio == null)
+            {
+                noiseAlertAudio = gameObject.AddComponent<AudioSource>();
+                noiseAlertAudio.playOnAwake = false;
+                noiseAlertAudio.spatialBlend = 0.75f;
+                noiseAlertAudio.minDistance = 8.0f;
+                noiseAlertAudio.maxDistance = skillCheckFailNoiseMaxDistance;
+                noiseAlertAudio.volume = 1.0f;
+            }
+
+            if (skillCheckFailNoiseClip == null)
+            {
+                skillCheckFailNoiseClip = Resources.Load<AudioClip>("Audio/Sabotage_Spark");
+                if (skillCheckFailNoiseClip == null)
+                {
+                    skillCheckFailNoiseClip = Resources.Load<AudioClip>("Audio/Screech_Monster");
+                }
+            }
         }
 
         private void Update()
         {
+            if (noiseFlashTimer > 0f)
+            {
+                noiseFlashTimer = Mathf.Max(0f, noiseFlashTimer - Time.deltaTime);
+            }
+
             if (isDestroyed)
             {
                 // Pendaran bara mistis pada bekas sesajen hancur (denyut gaib)
                 if (ruinsBeaconLight != null && ruinsBeaconLight.enabled)
                 {
                     float pulse = 0.50f + 0.25f * Mathf.Sin(Time.time * 4f);
+                    if (noiseFlashTimer > 0f)
+                    {
+                        pulse += 3.5f * Mathf.Abs(Mathf.Sin(Time.time * 35f));
+                    }
                     ruinsBeaconLight.intensity = pulse;
                 }
                 return;
@@ -172,7 +209,12 @@ namespace Pucaci.Gameplay
             if (candleLight != null)
             {
                 float noise = Mathf.PerlinNoise(Time.time * 8f, flickerSeed);
-                candleLight.intensity = lightOriginalIntensity * (0.85f + noise * 0.35f);
+                float baseIntensity = lightOriginalIntensity * (0.85f + noise * 0.35f);
+                if (noiseFlashTimer > 0f)
+                {
+                    baseIntensity += 4.0f * Mathf.Abs(Mathf.Sin(Time.time * 35f));
+                }
+                candleLight.intensity = baseIntensity;
             }
         }
 
@@ -388,6 +430,56 @@ namespace Pucaci.Gameplay
             if (sfxAudio != null && clipToPlay != null)
             {
                 sfxAudio.PlayOneShot(clipToPlay, repairSfxVolume);
+            }
+        }
+
+        /// <summary>
+        /// Dipanggil saat pemain meleset pada Skill Check sehingga sesajen mengeluarkan suara keras & kilatan cahaya yang membocorkan posisi.
+        /// </summary>
+        public void TriggerSkillCheckNoiseAlert()
+        {
+            if (!CanInteractWithSesajen()) return;
+
+            if (NetworkServer.active)
+            {
+                RpcPlaySkillCheckNoiseAlert();
+            }
+            else if (NetworkClient.active)
+            {
+                CmdTriggerSkillCheckNoiseAlert();
+            }
+            else
+            {
+                ExecuteSkillCheckNoiseEffects();
+            }
+        }
+
+        [Command(requiresAuthority = false)]
+        private void CmdTriggerSkillCheckNoiseAlert()
+        {
+            if (!CanInteractWithSesajen()) return;
+            RpcPlaySkillCheckNoiseAlert();
+        }
+
+        [ClientRpc]
+        private void RpcPlaySkillCheckNoiseAlert()
+        {
+            ExecuteSkillCheckNoiseEffects();
+        }
+
+        private void ExecuteSkillCheckNoiseEffects()
+        {
+            noiseFlashTimer = noiseFlashDuration;
+
+            if (noiseAlertAudio == null || skillCheckFailNoiseClip == null)
+            {
+                SetupAudios();
+            }
+
+            if (noiseAlertAudio != null && skillCheckFailNoiseClip != null)
+            {
+                noiseAlertAudio.maxDistance = skillCheckFailNoiseMaxDistance;
+                noiseAlertAudio.PlayOneShot(skillCheckFailNoiseClip, skillCheckFailNoiseVolume);
             }
         }
     }

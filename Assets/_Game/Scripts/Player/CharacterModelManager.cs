@@ -1,6 +1,9 @@
 using Mirror;
 using UnityEngine;
 using Pucaci.Network;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace Pucaci.Player
 {
@@ -36,6 +39,10 @@ namespace Pucaci.Player
         [SerializeField] private PlayerNetworkSetup networkSetup;
         [SerializeField] private KuntilanakGhostVanish ghostVanish;
 
+        [Header("Development Tools")]
+        [Tooltip("Aktifkan shortcut tombol [9] untuk berganti karakter saat development")]
+        [SerializeField] private bool enableDevCharacterSwitch = true;
+
         [SyncVar(hook = nameof(OnCharacterIndexChanged))]
         private int characterIndex = -1;
         private int localCharacterIndex = -1;
@@ -43,6 +50,31 @@ namespace Pucaci.Player
         public event System.Action<CharacterType> OnCharacterChanged;
 
         public CharacterType ActiveCharacterType => (CharacterType)Mathf.Max(0, (characterIndex >= 0 ? characterIndex : localCharacterIndex));
+
+        private void Update()
+        {
+            if (!enableDevCharacterSwitch) return;
+
+            bool isLocal = (netIdentity == null || (!NetworkClient.active && !NetworkServer.active) || isLocalPlayer);
+            if (!isLocal) return;
+
+            bool pressed9 = false;
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null)
+            {
+                pressed9 = Keyboard.current.digit9Key.wasPressedThisFrame || Keyboard.current.numpad9Key.wasPressedThisFrame;
+            }
+#else
+            pressed9 = Input.GetKeyDown(KeyCode.Alpha9) || Input.GetKeyDown(KeyCode.Keypad9);
+#endif
+            if (pressed9)
+            {
+                int nextIdx = ((int)ActiveCharacterType + 1) % 5;
+                CharacterType nextChar = (CharacterType)nextIdx;
+                SelectCharacter(nextChar);
+                Pucaci.UI.PlayerInventoryUI.Instance?.ShowToastFeedback($"[DEV] Karakter: {CharacterSelectionData.GetCharacterName(nextChar)}");
+            }
+        }
         public GameObject ActiveModel
         {
             get

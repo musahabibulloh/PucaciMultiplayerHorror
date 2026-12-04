@@ -1078,9 +1078,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2048875377327931192}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.051053315, y: -0.8512657, z: -0.3948256, w: -0.34183773}
-  m_LocalPosition: {x: -0.02, y: 0.12, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalRotation: {x: -0.009249996, y: -0.96047264, z: 0.23014091, w: -0.15633895}
+  m_LocalPosition: {x: -0.058, y: 0.037, z: 0.057}
+  m_LocalScale: {x: 1.65, y: 1.65, z: 1.65}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 8046185285397296047}
@@ -2249,9 +2249,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4302950305181076996}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.051053315, y: -0.8512657, z: -0.3948256, w: -0.34183773}
-  m_LocalPosition: {x: -0.04, y: 0.12, z: 0}
-  m_LocalScale: {x: 2.6, y: 2.6, z: 2.6}
+  m_LocalRotation: {x: 0.046909966, y: -0.6809956, z: 0.093908936, w: -0.7247246}
+  m_LocalPosition: {x: -0.09, y: 0.14, z: 0.102}
+  m_LocalScale: {x: 2.5, y: 2.5, z: 2.5}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 2391172085861829779}
@@ -2365,9 +2365,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4349632814722196239}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.051053315, y: -0.8512657, z: -0.3948256, w: -0.34183773}
-  m_LocalPosition: {x: -0.04, y: 0.12, z: 0}
-  m_LocalScale: {x: 2.6, y: 2.6, z: 2.6}
+  m_LocalRotation: {x: -0.10510599, y: -0.97818786, z: 0.011481999, w: -0.17879999}
+  m_LocalPosition: {x: -0.136, y: 0.01, z: 0.085}
+  m_LocalScale: {x: 4.342105, y: 4.342105, z: 4.342105}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 497456549291056125}
@@ -3362,8 +3362,8 @@ MonoBehaviour:
   accelerationRate: 10
   decelerationRate: 8
   maxStamina: 100
-  sprintStaminaDrain: 18
-  jumpStaminaCost: 10
+  sprintStaminaDrain: 8
+  jumpStaminaCost: 0
   slideStaminaCost: 15
   staminaRegenRate: 16
   staminaRegenDelay: 1
@@ -3412,7 +3412,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   sceneId: 0
-  _assetId: 2074854611
+  _assetId: 0
   serverOnly: 0
   visibility: 0
   hasSpawned: 0
@@ -3594,6 +3594,7 @@ MonoBehaviour:
   footstepAudio: {fileID: 713583047217412002}
   networkSetup: {fileID: 4225396089908499666}
   ghostVanish: {fileID: 0}
+  enableDevCharacterSwitch: 1
 --- !u!114 &6217717012468571569
 MonoBehaviour:
   m_ObjectHideFlags: 0

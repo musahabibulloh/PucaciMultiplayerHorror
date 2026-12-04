@@ -73,6 +73,12 @@ namespace Pucaci.UI
             if (Instance == null) Instance = this;
             if (mainCanvasGroup == null) mainCanvasGroup = GetComponent<CanvasGroup>();
             if (mainCanvasGroup != null) mainCanvasGroup.alpha = 0f;
+
+            var rt = GetComponent<RectTransform>();
+            if (rt != null && rt.anchoredPosition.y < 72f)
+            {
+                rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, 72f);
+            }
         }
 
         private void Start()
@@ -91,8 +97,15 @@ namespace Pucaci.UI
                 {
                     if (roleManager != null && roleManager.IsImpostor)
                     {
-                        var ui = DisguiseSelectionUI.EnsureInstance();
-                        ui.ToggleMenu(roleManager);
+                        if (roleManager.EnableMultiDisguiseSwitching)
+                        {
+                            var ui = DisguiseSelectionUI.EnsureInstance();
+                            ui.ToggleMenu(roleManager);
+                        }
+                        else if (roleManager.CanTransform)
+                        {
+                            roleManager.ToggleKuntilanakForm();
+                        }
                     }
                 });
             }
@@ -153,7 +166,9 @@ namespace Pucaci.UI
                 if (disguiseSubInfo != null)
                 {
                     string origName = roleManager.InitialHumanCharacter.ToString().ToUpper();
-                    disguiseSubInfo.text = $"Tekan <b>[T / 5]</b> Wujud Asli (<b>{origName}</b>) | <b>[X]</b> Menu Penyamaran";
+                    disguiseSubInfo.text = roleManager.EnableMultiDisguiseSwitching
+                        ? $"Tekan <b>[T / 5]</b> Wujud Asli (<b>{origName}</b>) | <b>[X]</b> Menu Penyamaran"
+                        : $"Tekan <b>[T / 5]</b> Wujud Asli (<b>{origName}</b>)";
                 }
             }
             else
@@ -162,7 +177,11 @@ namespace Pucaci.UI
                 hudHeaderTitle.text = $"<b><color=#99BBFF>PENYAMARAN: {disguiseName}</color></b>";
                 if (disguiseSubInfo != null)
                 {
-                    disguiseSubInfo.text = "Tekan <b>[X]</b> Pilih Penyamaran | <b>[T / 5]</b> Wujud Kunti | <b>[Q]</b> Sabotase Lampu";
+                    bool sabotageEnabled = lightSabotage != null && lightSabotage.EnableSabotageFeature;
+                    string sabotagePrompt = sabotageEnabled ? " | <b>[Q]</b> Sabotase Lampu" : "";
+                    disguiseSubInfo.text = roleManager.EnableMultiDisguiseSwitching
+                        ? $"Tekan <b>[X]</b> Pilih Penyamaran | <b>[T / 5]</b> Wujud Kunti{sabotagePrompt}"
+                        : $"Tekan <b>[T / 5]</b> Wujud Kunti{sabotagePrompt}";
                 }
             }
         }
@@ -173,6 +192,30 @@ namespace Pucaci.UI
         private void UpdateSabotageCard()
         {
             if (sabotageCard.rootObject == null) return;
+
+            bool sabotageEnabled = lightSabotage != null && lightSabotage.EnableSabotageFeature;
+            if (sabotageCard.rootObject.activeSelf != sabotageEnabled)
+            {
+                sabotageCard.rootObject.SetActive(sabotageEnabled);
+            }
+
+            var hudRt = GetComponent<RectTransform>();
+            if (sabotageEnabled)
+            {
+                if (hudRt != null) hudRt.sizeDelta = new Vector2(516f, hudRt.sizeDelta.y);
+                if (vanishCard.cardRect != null) vanishCard.cardRect.anchoredPosition = new Vector2(-62f, 0f);
+                if (chokeCard.cardRect != null) chokeCard.cardRect.anchoredPosition = new Vector2(62f, 0f);
+                if (disguiseCard.cardRect != null) disguiseCard.cardRect.anchoredPosition = new Vector2(186f, 0f);
+            }
+            else
+            {
+                if (hudRt != null) hudRt.sizeDelta = new Vector2(392f, hudRt.sizeDelta.y);
+                if (vanishCard.cardRect != null) vanishCard.cardRect.anchoredPosition = new Vector2(-124f, 0f);
+                if (chokeCard.cardRect != null) chokeCard.cardRect.anchoredPosition = new Vector2(0f, 0f);
+                if (disguiseCard.cardRect != null) disguiseCard.cardRect.anchoredPosition = new Vector2(124f, 0f);
+                return;
+            }
+
             var vlm = VillageLightManager.Instance;
             if (vlm == null) return;
 
@@ -328,17 +371,32 @@ namespace Pucaci.UI
             }
             else if (isKunti)
             {
-                // Kuntilanak siap kembali menjadi wujud aslinya di awal [T / 5] atau membuka menu penyamaran [X]
+                // Kuntilanak siap kembali menjadi wujud aslinya di awal [T / 5] (atau menu penyamaran [X] jika fitur multi-disguise aktif)
                 string origName = roleManager.InitialHumanCharacter.ToString().ToUpper();
+                string statusText = roleManager.EnableMultiDisguiseSwitching
+                    ? $"<color=#DDAAFF>{origName}</color> | [X]"
+                    : $"<color=#DDAAFF>{origName}</color>";
                 SetCardState(disguiseCard, true, false, disguiseTheme, cardBgNormal,
-                    0f, "KEMBALI MANUSIA", "[T / 5]", $"<color=#DDAAFF>{origName}</color> | [X]");
+                    0f, "KEMBALI MANUSIA", "[T / 5]", statusText);
                 ResetScale(disguiseCard.cardRect);
             }
             else
             {
                 // Sedang dalam wujud manusia: siap pilih penyamaran [X] atau berubah ke wujud Kuntilanak [T / 5]
-                SetCardState(disguiseCard, true, true, disguiseTheme, cardBgNormal,
-                    0f, "PILIH PENYAMARAN", "[X]", "<color=#DDAAFF>GANTI WUJUD</color>");
+                if (disguiseCard.keyBadgeText != null)
+                {
+                    disguiseCard.keyBadgeText.text = roleManager.EnableMultiDisguiseSwitching ? "[1-3] / [T]" : "[T / 5]";
+                }
+                if (roleManager.EnableMultiDisguiseSwitching)
+                {
+                    SetCardState(disguiseCard, true, true, disguiseTheme, cardBgNormal,
+                        0f, "PILIH PENYAMARAN", "[X]", "<color=#DDAAFF>GANTI WUJUD</color>");
+                }
+                else
+                {
+                    SetCardState(disguiseCard, true, true, disguiseTheme, cardBgNormal,
+                        0f, "WUJUD KUNTILANAK", "[T / 5]", "<color=#DDAAFF>BERUBAH HANTU</color>");
+                }
                 ApplyPulse(disguiseCard.cardRect, 1.03f, 4f);
             }
         }

@@ -27,7 +27,7 @@ namespace Pucaci.Inventory
         [Tooltip("Daftar kustomisasi slot per karakter")]
         [SerializeField] private List<CharacterSlotSetting> characterSlotOverrides = new List<CharacterSlotSetting>
         {
-            new CharacterSlotSetting { characterType = CharacterType.PakMamat, maxSlots = 4 },
+            new CharacterSlotSetting { characterType = CharacterType.PakMamat, maxSlots = 2 },
             new CharacterSlotSetting { characterType = CharacterType.Laras, maxSlots = 2 },
             new CharacterSlotSetting { characterType = CharacterType.PakVincent, maxSlots = 2 },
             new CharacterSlotSetting { characterType = CharacterType.Rocky, maxSlots = 2 }
@@ -57,11 +57,6 @@ namespace Pucaci.Inventory
         /// </summary>
         public int GetMaxSlotsForCharacter(CharacterType characterType)
         {
-            if (characterType == CharacterType.PakMamat)
-            {
-                return 4;
-            }
-
             if (characterSlotOverrides != null)
             {
                 for (int i = 0; i < characterSlotOverrides.Count; i++)

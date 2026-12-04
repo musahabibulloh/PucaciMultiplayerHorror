@@ -43,9 +43,13 @@ namespace Pucaci.Player
         [SerializeField] private ImpostorForm currentForm = ImpostorForm.Human;
 
         [Header("Transform Settings")]
+        [Tooltip("Jika aktif, Kuntilanak dapat membuka menu [X] dan berubah menjadi karakter manusia lain. Jika nonaktif, hanya bisa berubah ke karakter utamanya sendiri.")]
+        [SerializeField] private bool enableMultiDisguiseSwitching = false;
         [Tooltip("Jeda (cooldown) antara pergantian wujud/peniruan (detik)")]
         [SerializeField] private float transformCooldown = 2.0f;
         private float transformCooldownTimer = 0f;
+
+        public bool EnableMultiDisguiseSwitching => enableMultiDisguiseSwitching;
 
         public PlayerRole CurrentRole => currentRole;
         public bool IsImpostor => currentRole == PlayerRole.Impostor;
@@ -148,11 +152,11 @@ namespace Pucaci.Player
             var kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.xKey.wasPressedThisFrame) pressDisguiseMenu = true;
+                if (enableMultiDisguiseSwitching && kb.xKey.wasPressedThisFrame) pressDisguiseMenu = true;
                 if (kb.tKey.wasPressedThisFrame || kb.digit5Key.wasPressedThisFrame || kb.numpad5Key.wasPressedThisFrame) pressKunti = true;
             }
 #else
-            if (Input.GetKeyDown(KeyCode.X)) pressDisguiseMenu = true;
+            if (enableMultiDisguiseSwitching && Input.GetKeyDown(KeyCode.X)) pressDisguiseMenu = true;
             if (Input.GetKeyDown(KeyCode.T) || Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Keypad5)) pressKunti = true;
 #endif
 
@@ -178,7 +182,7 @@ namespace Pucaci.Player
                 }
             }
 
-            if (pressDisguiseMenu)
+            if (pressDisguiseMenu && enableMultiDisguiseSwitching)
             {
                 // Buka atau tutup menu pemilihan penyamaran karakter [X]
                 var ui = Pucaci.UI.DisguiseSelectionUI.EnsureInstance();
@@ -209,6 +213,11 @@ namespace Pucaci.Player
         /// </summary>
         public void MimicHuman(int targetHumanIndex)
         {
+            if (!enableMultiDisguiseSwitching && initialDisguiseIndex >= 0)
+            {
+                targetHumanIndex = InitialDisguiseIndex;
+            }
+
             if (targetHumanIndex != 0 && targetHumanIndex != 1 && targetHumanIndex != 3 && targetHumanIndex != 4)
             {
                 targetHumanIndex = 1; // Default Pak Mamat

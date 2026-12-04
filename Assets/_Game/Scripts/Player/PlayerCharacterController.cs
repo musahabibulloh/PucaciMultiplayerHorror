@@ -29,10 +29,10 @@ namespace Pucaci.Player
         [SerializeField] private float maxStamina = 100f;
 
         [Tooltip("Konsumsi stamina per detik saat sprint")]
-        [SerializeField] private float sprintStaminaDrain = 18f;
+        [SerializeField] private float sprintStaminaDrain = 8f;
 
         [Tooltip("Konsumsi stamina saat melompat")]
-        [SerializeField] private float jumpStaminaCost = 10f;
+        [SerializeField] private float jumpStaminaCost = 0f;
 
         [Tooltip("Konsumsi stamina saat meluncur / slide")]
         [SerializeField] private float slideStaminaCost = 15f;
@@ -462,6 +462,8 @@ namespace Pucaci.Player
         private static readonly int DieHash = Animator.StringToHash("Die");
         private static readonly int GetUpHash = Animator.StringToHash("GetUp");
         private static readonly int HitHash = Animator.StringToHash("Hit");
+        private static readonly int AttackHash = Animator.StringToHash("Attack");
+        private static readonly int ComboStepHash = Animator.StringToHash("ComboStep");
         private static readonly int DestroySesajenHash = Animator.StringToHash("DestroySesajen");
         private static readonly int SesajenStateHash = Animator.StringToHash("Sesajen");
         private static readonly int IdleStateHash = Animator.StringToHash("Idle");
@@ -670,6 +672,42 @@ namespace Pucaci.Player
                 animator.SetTrigger(hash);
         }
 
+        private void SetSafeInt(int hash, int val)
+        {
+            if (animator != null && animatorParamHashes != null && animatorParamHashes.Contains(hash))
+                animator.SetInteger(hash, val);
+        }
+
+        private float attackAnimTimer = 0f;
+
+        public bool HasAttackAnimator()
+        {
+            var anim = EnsureActiveAnimator();
+            return anim != null && animatorParamHashes != null && animatorParamHashes.Contains(AttackHash);
+        }
+
+        public bool IsPlayingAttackAnimation()
+        {
+            return attackAnimTimer > 0f;
+        }
+
+        public void TriggerKerisCombo(int comboStep)
+        {
+            var anim = EnsureActiveAnimator();
+            if (anim == null || !anim.gameObject.activeInHierarchy || anim.runtimeAnimatorController == null)
+            {
+                return;
+            }
+            if (animatorParamHashes == null || !animatorParamHashes.Contains(AttackHash))
+            {
+                return;
+            }
+
+            SetSafeInt(ComboStepHash, Mathf.Clamp(comboStep, 1, 3));
+            SetSafeTrigger(AttackHash);
+            attackAnimTimer = 0.42f;
+        }
+
         private Transform hipsTransform;
         private float initialHipsLocalX;
         private float initialHipsLocalZ;
@@ -722,6 +760,11 @@ namespace Pucaci.Player
 
         private void Update()
         {
+            if (attackAnimTimer > 0f)
+            {
+                attackAnimTimer = Mathf.Max(0f, attackAnimTimer - Time.deltaTime);
+            }
+
             HandleCursorToggle();
 
             if (isDead)
@@ -1148,8 +1191,11 @@ namespace Pucaci.Player
                 verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
                 jumpCooldownTimer = 0.2f; // Cegah deteksi tanah sesaat setelah melompat
                 isGrounded = false;
-                currentStamina = Mathf.Max(0f, currentStamina - jumpStaminaCost);
-                staminaRegenCooldown = staminaRegenDelay;
+                if (jumpStaminaCost > 0f)
+                {
+                    currentStamina = Mathf.Max(0f, currentStamina - jumpStaminaCost);
+                    staminaRegenCooldown = staminaRegenDelay;
+                }
 
                 SetSafeTrigger(JumpHash);
             }
@@ -1830,7 +1876,7 @@ namespace Pucaci.Player
 
         private bool GetJumpInput()
         {
-            if (isFlyingCharacter) return false;
+            if (isFlyingCharacter || IsLockedBySesajenInteraction()) return false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) return true;

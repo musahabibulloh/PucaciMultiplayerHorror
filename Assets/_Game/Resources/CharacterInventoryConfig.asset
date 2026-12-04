@@ -15,7 +15,7 @@ MonoBehaviour:
   defaultSlotCount: 2
   characterSlotOverrides:
   - characterType: 1
-    maxSlots: 4
+    maxSlots: 2
   - characterType: 0
     maxSlots: 2
   - characterType: 3

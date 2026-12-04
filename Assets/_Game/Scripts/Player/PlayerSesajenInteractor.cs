@@ -39,7 +39,16 @@ namespace Pucaci.Player
         [Range(0f, 1f)]
         [SerializeField] private float processSfxVolume = 0.6f;
 
+        [Header("Skill Check Settings")]
+        [SerializeField] private bool enableSkillCheck = true;
+        [SerializeField] private float skillCheckNeedleSpeed = 0.95f;
+        [SerializeField] private float skillCheckZoneWidth = 0.20f;
+        [SerializeField] private float skillCheckSuccessBonusSeconds = 2.0f;
+        [SerializeField] private float skillCheckFailPenaltySeconds = 1.2f;
+        [SerializeField] private Vector2 skillCheckIntervalRange = new Vector2(1.5f, 2.8f);
+
         private AudioSource processAudioSource;
+        private AudioClip skillCheckHitClip;
         private CharacterModelManager modelManager;
         private PlayerRoleManager roleManager;
         private PlayerCharacterController characterController;
@@ -54,10 +63,23 @@ namespace Pucaci.Player
         private Vector3 interactionStartPosition;
         private float interactionTimer = 0f;
 
+        // Skill Check state
+        private bool skillCheckActive = false;
+        private float skillCheckNeedle = 0f;
+        private float skillCheckZoneStart = 0.5f;
+        private float nextSkillCheckTimer = 0f;
+        private float skillCheckFeedbackTimer = 0f;
+        private int skillCheckLastResult = 0; // 0 = none, 1 = hit, -1 = miss
+
         public SesajenItem CurrentAimSesajen => currentAimSesajen;
         public SesajenInteractionMode CurrentMode => currentMode;
         public bool IsInteracting => isInteracting;
         public bool HasFailedInteraction => failedMessageTimer > 0f || requireReleaseBeforeRetry;
+        public bool IsSkillCheckActive => skillCheckActive;
+        public float SkillCheckNeedle => skillCheckNeedle;
+        public float SkillCheckZoneStart => skillCheckZoneStart;
+        public float SkillCheckZoneEnd => skillCheckZoneStart + skillCheckZoneWidth;
+        public int SkillCheckFeedbackState => skillCheckFeedbackTimer > 0f ? skillCheckLastResult : 0;
 
         public float InteractionProgress
         {
@@ -156,6 +178,11 @@ namespace Pucaci.Player
             if (failedMessageTimer > 0f)
             {
                 failedMessageTimer = Mathf.Max(0f, failedMessageTimer - Time.deltaTime);
+            }
+
+            if (skillCheckFeedbackTimer > 0f)
+            {
+                skillCheckFeedbackTimer = Mathf.Max(0f, skillCheckFeedbackTimer - Time.deltaTime);
             }
 
             if (playerCamera == null)
@@ -313,7 +340,7 @@ namespace Pucaci.Player
                 if (!isInteracting)
                 {
                     // Jika tombol gerak masih ditekan saat baru mulai menahan E, gagalkan agar harus diam
-                    if (CheckMovementOrJumpInput())
+                    if (CheckMovementOrJumpInput(true))
                     {
                         FailInteraction();
                         return;
@@ -322,13 +349,15 @@ namespace Pucaci.Player
                     interactionStartPosition = transform.position;
                     isInteracting = true;
                     interactionTimer = 0f;
+                    ScheduleNextSkillCheck();
                 }
                 else
                 {
-                    // Saat sedang menghancurkan/memperbaiki: jika mencoba bergerak (WASD/lompat) atau posisi bergeser, GAGAL!
+                    // Saat sedang menghancurkan/memperbaiki: jika mencoba bergerak (WASD) atau posisi bergeser, GAGAL!
+                    // Tombol Space dibiarkan untuk input Skill Check.
                     Vector2 curXZ = new Vector2(transform.position.x, transform.position.z);
                     Vector2 startXZ = new Vector2(interactionStartPosition.x, interactionStartPosition.z);
-                    if (CheckMovementOrJumpInput() || Vector2.Distance(curXZ, startXZ) > 0.25f)
+                    if (CheckMovementOrJumpInput(false) || Vector2.Distance(curXZ, startXZ) > 0.25f)
                     {
                         FailInteraction();
                         return;
@@ -336,6 +365,12 @@ namespace Pucaci.Player
                 }
 
                 interactionTimer += Time.deltaTime;
+
+                float targetDuration = (currentMode == SesajenInteractionMode.Repair)
+                    ? currentAimSesajen.RepairTime
+                    : currentAimSesajen.DestructionTime;
+
+                UpdateSkillCheck(targetDuration);
 
                 if (currentMode == SesajenInteractionMode.Destroy || currentMode == SesajenInteractionMode.Repair)
                 {
@@ -350,10 +385,6 @@ namespace Pucaci.Player
                         characterController.MaintainSesajenSittingLoop();
                     }
                 }
-
-                float targetDuration = (currentMode == SesajenInteractionMode.Repair)
-                    ? currentAimSesajen.RepairTime
-                    : currentAimSesajen.DestructionTime;
 
                 if (interactionTimer >= targetDuration)
                 {
@@ -389,7 +420,7 @@ namespace Pucaci.Player
             ResetInteraction();
         }
 
-        private bool CheckMovementOrJumpInput()
+        private bool CheckMovementOrJumpInput(bool includeSpace = true)
         {
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
@@ -398,7 +429,7 @@ namespace Pucaci.Player
                     Keyboard.current.aKey.isPressed || Keyboard.current.dKey.isPressed ||
                     Keyboard.current.upArrowKey.isPressed || Keyboard.current.downArrowKey.isPressed ||
                     Keyboard.current.leftArrowKey.isPressed || Keyboard.current.rightArrowKey.isPressed ||
-                    Keyboard.current.spaceKey.isPressed)
+                    (includeSpace && Keyboard.current.spaceKey.isPressed))
                 {
                     return true;
                 }
@@ -412,12 +443,114 @@ namespace Pucaci.Player
                 Mathf.Abs(Input.GetAxisRaw("Vertical")) > 0.1f ||
                 Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.A) ||
                 Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.D) ||
-                Input.GetKey(KeyCode.Space))
+                (includeSpace && Input.GetKey(KeyCode.Space)))
             {
                 return true;
             }
 #endif
             return false;
+        }
+
+        private void ScheduleNextSkillCheck()
+        {
+            nextSkillCheckTimer = Random.Range(skillCheckIntervalRange.x, skillCheckIntervalRange.y);
+        }
+
+        private void UpdateSkillCheck(float targetDuration)
+        {
+            if (!enableSkillCheck) return;
+
+            if (!skillCheckActive)
+            {
+                nextSkillCheckTimer -= Time.deltaTime;
+                float remainingTime = targetDuration - interactionTimer;
+                if (nextSkillCheckTimer <= 0f && remainingTime > 1.3f)
+                {
+                    skillCheckActive = true;
+                    skillCheckNeedle = 0f;
+                    skillCheckZoneStart = Random.Range(0.32f, Mathf.Max(0.35f, 0.92f - skillCheckZoneWidth));
+                }
+                return;
+            }
+
+            skillCheckNeedle += skillCheckNeedleSpeed * Time.deltaTime;
+
+            if (IsSkillCheckInputPressed())
+            {
+                bool hit = skillCheckNeedle >= skillCheckZoneStart &&
+                           skillCheckNeedle <= skillCheckZoneStart + skillCheckZoneWidth;
+                if (hit)
+                {
+                    interactionTimer += skillCheckSuccessBonusSeconds;
+                    skillCheckActive = false;
+                    skillCheckLastResult = 1;
+                    skillCheckFeedbackTimer = 0.75f;
+                    PlaySkillCheckSuccessAudio();
+                    ScheduleNextSkillCheck();
+                }
+                else
+                {
+                    TriggerSkillCheckFail();
+                }
+                return;
+            }
+
+            if (skillCheckNeedle >= 1.0f)
+            {
+                TriggerSkillCheckFail();
+            }
+        }
+
+        private void TriggerSkillCheckFail()
+        {
+            interactionTimer = Mathf.Max(0f, interactionTimer - skillCheckFailPenaltySeconds);
+            skillCheckActive = false;
+            skillCheckLastResult = -1;
+            skillCheckFeedbackTimer = 1.2f;
+            if (currentAimSesajen != null)
+            {
+                currentAimSesajen.TriggerSkillCheckNoiseAlert();
+            }
+            ScheduleNextSkillCheck();
+        }
+
+        private bool IsSkillCheckInputPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            bool spacePressed = Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
+            bool mousePressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+            return spacePressed || mousePressed;
+#else
+            return Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0);
+#endif
+        }
+
+        private void PlaySkillCheckSuccessAudio()
+        {
+            if (skillCheckHitClip == null)
+            {
+                skillCheckHitClip = CreateProceduralChimeClip();
+            }
+            if (processAudioSource != null && skillCheckHitClip != null)
+            {
+                processAudioSource.PlayOneShot(skillCheckHitClip, 0.75f);
+            }
+        }
+
+        private static AudioClip CreateProceduralChimeClip()
+        {
+            int sampleRate = 22050;
+            int length = (int)(sampleRate * 0.18f);
+            float[] data = new float[length];
+            for (int i = 0; i < length; i++)
+            {
+                float t = i / (float)sampleRate;
+                float env = Mathf.Exp(-t * 18f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 880f * t) * 0.6f + Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.4f) * env * 0.5f;
+            }
+            var clip = AudioClip.Create("SkillCheckHit", length, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private void SendDestroySesajenAnimation(bool play)
@@ -540,6 +673,9 @@ namespace Pucaci.Player
 
             isInteracting = false;
             interactionTimer = 0f;
+            skillCheckActive = false;
+            skillCheckNeedle = 0f;
+            nextSkillCheckTimer = 0f;
         }
 
         private bool CheckInteractionButton()

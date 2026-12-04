@@ -37,6 +37,7 @@ namespace Pucaci.Inventory
         private CharacterModelManager modelManager;
         private Camera playerCamera;
         private PlayerItemAnimator itemAnimator;
+        private FlashlightController flashlightController;
 
         // Visual hand item instance
         private GameObject currentHandItemInstance;
@@ -44,6 +45,9 @@ namespace Pucaci.Inventory
 
         // Cooldown tracking per item
         private Dictionary<ItemType, float> itemCooldownTimers = new Dictionary<ItemType, float>();
+        private int kerisComboStep = 0;
+        private float kerisComboResetTimer = 0f;
+        private const float KerisComboWindow = 1.6f;
 
         // Events for UI
         public event Action OnInventoryChanged;
@@ -103,6 +107,7 @@ namespace Pucaci.Inventory
         {
             pcc = GetComponent<PlayerCharacterController>();
             modelManager = GetComponent<CharacterModelManager>();
+            flashlightController = GetComponent<FlashlightController>();
             itemAnimator = GetComponent<PlayerItemAnimator>();
             if (itemAnimator == null)
             {
@@ -148,6 +153,7 @@ namespace Pucaci.Inventory
         {
             base.OnStartServer();
             slots.Callback += OnSlotsListChanged;
+            EnsureStarterItems();
         }
 
         public override void OnStartClient()
@@ -156,13 +162,36 @@ namespace Pucaci.Inventory
             slots.Callback += OnSlotsListChanged;
             FindRightHandBone();
             RefreshHandVisual();
+            OnInventoryChanged?.Invoke();
         }
 
         private void Start()
         {
             playerCamera = Camera.main;
+            if (!NetworkClient.active && !NetworkServer.active)
+            {
+                EnsureStarterItems();
+            }
             FindRightHandBone();
             RefreshHandVisual();
+            OnInventoryChanged?.Invoke();
+        }
+
+        private void EnsureStarterItems()
+        {
+            if (slots.Count == 0)
+            {
+                slots.Add(ItemType.Flashlight);
+                if (MaxSlots >= 2)
+                {
+                    slots.Add(ItemType.Keris);
+                }
+                equippedSlotIndex = 0;
+            }
+            else if (slots.Count == 1 && slots[0] == ItemType.Flashlight && MaxSlots >= 2)
+            {
+                slots.Add(ItemType.Keris);
+            }
         }
 
         private void Update()
@@ -255,6 +284,15 @@ namespace Pucaci.Inventory
 
         private void UpdateCooldowns()
         {
+            if (kerisComboResetTimer > 0f)
+            {
+                kerisComboResetTimer = Mathf.Max(0f, kerisComboResetTimer - Time.deltaTime);
+                if (kerisComboResetTimer <= 0f)
+                {
+                    kerisComboStep = 0;
+                }
+            }
+
             if (itemCooldownTimers.Count == 0) return;
 
             var keys = new List<ItemType>(itemCooldownTimers.Keys);
@@ -278,22 +316,22 @@ namespace Pucaci.Inventory
             }
 
             // Tombol 1: Slot 0
-            if (IsKeyJustPressed(KeyCode.Alpha1, Key.Digit1))
+            if (IsKeyJustPressed(KeyCode.Alpha1, Key.Digit1) || IsKeyJustPressed(KeyCode.Keypad1, Key.Numpad1))
             {
                 TrySelectSlot(0);
             }
             // Tombol 2: Slot 1
-            else if (IsKeyJustPressed(KeyCode.Alpha2, Key.Digit2))
+            else if (IsKeyJustPressed(KeyCode.Alpha2, Key.Digit2) || IsKeyJustPressed(KeyCode.Keypad2, Key.Numpad2))
             {
                 TrySelectSlot(1);
             }
-            // Tombol 3: Slot 2 (Pak Mamat)
-            else if (IsKeyJustPressed(KeyCode.Alpha3, Key.Digit3))
+            // Tombol 3: Slot 2
+            else if (IsKeyJustPressed(KeyCode.Alpha3, Key.Digit3) || IsKeyJustPressed(KeyCode.Keypad3, Key.Numpad3))
             {
                 TrySelectSlot(2);
             }
-            // Tombol 4: Slot 3 (Pak Mamat)
-            else if (IsKeyJustPressed(KeyCode.Alpha4, Key.Digit4))
+            // Tombol 4: Slot 3
+            else if (IsKeyJustPressed(KeyCode.Alpha4, Key.Digit4) || IsKeyJustPressed(KeyCode.Keypad4, Key.Numpad4))
             {
                 TrySelectSlot(3);
             }
@@ -307,8 +345,10 @@ namespace Pucaci.Inventory
                 var control = Keyboard.current[newKey];
                 if (control != null && control.wasPressedThisFrame) return true;
             }
-#endif
+            return false;
+#else
             return Input.GetKeyDown(legacyKey);
+#endif
         }
 
         /// <summary>
@@ -356,16 +396,23 @@ namespace Pucaci.Inventory
             if (current == ItemType.None) return;
 
             // Jangan gunakan item jika kursor sedang bebas untuk klik UI atau menu terbuka
-            if (Cursor.lockState != CursorLockMode.Locked && !Input.GetMouseButtonDown(0)) return;
-
             bool isUsePressed = false;
 #if ENABLE_INPUT_SYSTEM
             if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) isUsePressed = true;
-#endif
+#else
             if (Input.GetMouseButtonDown(0)) isUsePressed = true;
+#endif
+            if (Cursor.lockState != CursorLockMode.Locked && !isUsePressed) return;
 
             if (isUsePressed)
             {
+                if (current == ItemType.Flashlight)
+                {
+                    if (flashlightController == null) flashlightController = GetComponent<FlashlightController>();
+                    flashlightController?.ToggleFlashlight();
+                    return;
+                }
+
                 // Cek cooldown
                 if (itemCooldownTimers.ContainsKey(current) && itemCooldownTimers[current] > 0f)
                 {
@@ -384,7 +431,20 @@ namespace Pucaci.Inventory
                 itemCooldownTimers[current] = config.cooldown;
 
                 // Mainkan animasi item di tangan lokal seketika
-                TriggerItemAnimation(current);
+                if (current == ItemType.Keris && pcc != null && pcc.HasAttackAnimator())
+                {
+                    kerisComboStep = (kerisComboResetTimer > 0f) ? ((kerisComboStep % 3) + 1) : 1;
+                    kerisComboResetTimer = KerisComboWindow;
+                    pcc.TriggerKerisCombo(kerisComboStep);
+                    if (NetworkClient.active)
+                    {
+                        CmdTriggerKerisCombo(kerisComboStep);
+                    }
+                }
+                else
+                {
+                    TriggerItemAnimation(current);
+                }
 
                 if (NetworkClient.active)
                 {
@@ -402,6 +462,22 @@ namespace Pucaci.Inventory
             if (itemAnimator != null)
             {
                 itemAnimator.PlayUseAnimation(type, currentHandItemInstance, rightHandBone);
+            }
+        }
+
+        [Command]
+        private void CmdTriggerKerisCombo(int comboStep)
+        {
+            RpcTriggerKerisCombo(comboStep);
+        }
+
+        [ClientRpc(includeOwner = false)]
+        private void RpcTriggerKerisCombo(int comboStep)
+        {
+            if (pcc == null) pcc = GetComponent<PlayerCharacterController>();
+            if (pcc != null && pcc.HasAttackAnimator())
+            {
+                pcc.TriggerKerisCombo(comboStep);
             }
         }
 
@@ -771,6 +847,8 @@ namespace Pucaci.Inventory
 
         public void FindRightHandBone()
         {
+            rightHandBone = null;
+
             if (modelManager != null && modelManager.ActiveModel != null)
             {
                 var anim = modelManager.ActiveModel.GetComponent<Animator>();
@@ -789,6 +867,19 @@ namespace Pucaci.Inventory
                             rightHandBone = b;
                             break;
                         }
+                    }
+                }
+            }
+
+            if (rightHandBone == null)
+            {
+                var bones = GetComponentsInChildren<Transform>(false);
+                foreach (var b in bones)
+                {
+                    if (b.name.Contains("RightHand") && !b.name.Contains("Thumb") && !b.name.Contains("Index"))
+                    {
+                        rightHandBone = b;
+                        break;
                     }
                 }
             }
@@ -815,15 +906,26 @@ namespace Pucaci.Inventory
                 currentHandItemInstance = null;
             }
 
-            if (rightHandBone == null)
+            ItemType equipped = EquippedItem;
+
+            if (flashlightController == null)
             {
+                flashlightController = GetComponent<FlashlightController>();
+            }
+            if (flashlightController != null)
+            {
+                flashlightController.SetEquippedInHand(equipped == ItemType.Flashlight);
+            }
+
+            if (equipped == ItemType.None || equipped == ItemType.Flashlight) return;
+
+            if (rightHandBone == null || !rightHandBone.gameObject.activeInHierarchy)
+            {
+                rightHandBone = null;
                 FindRightHandBone();
             }
 
             if (rightHandBone == null) return;
-
-            ItemType equipped = EquippedItem;
-            if (equipped == ItemType.None) return;
 
             // Buat instance model 3D item di tangan kanan
             currentHandItemInstance = CreateHandItemVisual(equipped, rightHandBone);
@@ -834,6 +936,14 @@ namespace Pucaci.Inventory
             GameObject itemObj = new GameObject($"Equipped_{type}");
             itemObj.transform.SetParent(parentBone, false);
 
+            // Normalisasi skala terhadap lossyScale tulang tangan agar ukuran item konsisten di semua karakter (misal Pak Vincent/Laras)
+            Vector3 parentScale = parentBone.lossyScale;
+            itemObj.transform.localScale = new Vector3(
+                Mathf.Abs(parentScale.x) > 0.0001f ? 1f / parentScale.x : 1f,
+                Mathf.Abs(parentScale.y) > 0.0001f ? 1f / parentScale.y : 1f,
+                Mathf.Abs(parentScale.z) > 0.0001f ? 1f / parentScale.z : 1f
+            );
+
             string modelPath = ItemVisualUtility.GetModelAssetPath(type);
 #if UNITY_EDITOR
             var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
@@ -841,7 +951,8 @@ namespace Pucaci.Inventory
             {
                 var visual = Instantiate(prefab, itemObj.transform);
                 visual.name = "Model";
-                ItemVisualUtility.ApplyHandTransform(visual, type);
+                CharacterType activeChar = modelManager != null ? modelManager.ActiveCharacterType : CharacterType.PakMamat;
+                ItemVisualUtility.ApplyHandTransform(visual, type, activeChar);
 
                 var cols = visual.GetComponentsInChildren<Collider>();
                 foreach (var c in cols) Destroy(c);

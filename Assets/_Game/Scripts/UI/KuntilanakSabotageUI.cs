@@ -32,6 +32,7 @@ namespace Pucaci.UI
         [SerializeField] private float fadeSpeed = 6.0f;
 
         private PlayerRoleManager localRoleManager;
+        private KuntilanakLightSabotage localSabotage;
 
         private void Awake()
         {
@@ -55,6 +56,7 @@ namespace Pucaci.UI
                 if (isLocal)
                 {
                     localRoleManager = p.GetComponent<PlayerRoleManager>();
+                    localSabotage = p.GetComponent<KuntilanakLightSabotage>();
                     break;
                 }
             }
@@ -72,7 +74,8 @@ namespace Pucaci.UI
                 }
             }
 
-            bool canSabotage = localRoleManager.IsImpostor;
+            bool sabotageEnabled = localSabotage == null || localSabotage.EnableSabotageFeature;
+            bool canSabotage = localRoleManager.IsImpostor && sabotageEnabled;
             if (!canSabotage)
             {
                 FadeOut();
