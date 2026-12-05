@@ -93,12 +93,23 @@ namespace Pucaci.Inventory
                 {
                     var renderers = modelTransform.GetComponentsInChildren<Renderer>(true);
                     var mpb = new MaterialPropertyBlock();
+                    Color redEmission = new Color(1.0f, 0.08f, 0.08f, 1f);
                     for (int i = 0; i < renderers.Length; i++)
                     {
                         var r = renderers[i];
                         if (r == null) continue;
+                        var mats = r.materials;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            if (mats[m] == null) continue;
+                            mats[m].EnableKeyword("_EMISSION");
+                            if (mats[m].HasProperty("_EmissionColor"))
+                            {
+                                mats[m].SetColor("_EmissionColor", redEmission);
+                            }
+                        }
                         r.GetPropertyBlock(mpb);
-                        mpb.SetColor("_EmissionColor", new Color(0.85f, 0.45f, 0.08f, 1f));
+                        mpb.SetColor("_EmissionColor", redEmission);
                         r.SetPropertyBlock(mpb);
                     }
                 }
@@ -116,7 +127,7 @@ namespace Pucaci.Inventory
                 l.range = (itemType == ItemType.Keris) ? 5.2f : 2.2f;
                 l.intensity = (itemType == ItemType.Keris) ? 3.0f : 0.85f;
                 l.color = (itemType == ItemType.Totem) ? new Color(0.3f, 0.8f, 1f) :
-                          ((itemType == ItemType.Keris) ? new Color(1f, 0.6f, 0.15f) :
+                          ((itemType == ItemType.Keris) ? new Color(1.0f, 0.12f, 0.12f) :
                           ((itemType == ItemType.Kentongan) ? new Color(1f, 0.85f, 0.3f) : new Color(0.6f, 1f, 0.4f)));
             }
         }
