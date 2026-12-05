@@ -85,6 +85,12 @@ namespace Pucaci.Network
         public int disguiseIndex;
     }
 
+    public struct ChatNetworkMessage : NetworkMessage
+    {
+        public string senderName;
+        public string text;
+    }
+
     /// <summary>
     /// Custom NetworkManager untuk Pucaci Horror Multiplayer:
     /// - Arsitektur Host-Client 100% gratis (Mirror + KCP UDP / LAN / VPN / Playit)
@@ -123,6 +129,7 @@ namespace Pucaci.Network
         public event Action<bool> OnMatchEndedEvent;        // true = survivorWon, false = impostorWon
         public event Action<string> OnStatusMessageChanged;
         public event Action<LobbySlotInfo[]> OnLobbyStateChanged;
+        public event Action<string, string> OnChatMessageReceived;
 
         private readonly List<PlayerRoleManager> connectedPlayers = new List<PlayerRoleManager>();
         public IReadOnlyList<PlayerRoleManager> ConnectedPlayers => connectedPlayers;
@@ -133,8 +140,9 @@ namespace Pucaci.Network
         public override void Awake()
         {
             sendRate = 30;
-            snapshotSettings.bufferTimeMultiplier = 2.0;
-            snapshotSettings.dynamicAdjustment = false;
+            snapshotSettings.bufferTimeMultiplier = 2.5;
+            snapshotSettings.dynamicAdjustment = true;
+            snapshotSettings.dynamicAdjustmentTolerance = 1.0f;
             base.Awake();
             dontDestroyOnLoad = true;
             runInBackground = true;
@@ -180,6 +188,54 @@ namespace Pucaci.Network
             base.OnStartServer();
             lobbySlots.Clear();
             NetworkServer.RegisterHandler<ClientLobbyActionMessage>(OnServerReceiveLobbyAction);
+            NetworkServer.RegisterHandler<ChatNetworkMessage>(OnServerReceiveChatMessage);
+        }
+
+        private void OnServerReceiveChatMessage(NetworkConnectionToClient conn, ChatNetworkMessage msg)
+        {
+            if (string.IsNullOrWhiteSpace(msg.text)) return;
+            string cleanText = msg.text.Trim();
+            if (cleanText.Length > 140) cleanText = cleanText.Substring(0, 140);
+
+            string sender = "Pemain";
+            if (conn != null && conn.identity != null && conn.identity.TryGetComponent<PlayerRoleManager>(out var rm))
+            {
+                sender = CharacterSelectionData.GetCharacterName(rm.InitialHumanCharacter);
+            }
+            else if (conn != null)
+            {
+                for (int i = 0; i < lobbySlots.Count; i++)
+                {
+                    if (lobbySlots[i].connectionId == conn.connectionId && !string.IsNullOrWhiteSpace(lobbySlots[i].playerName))
+                    {
+                        sender = lobbySlots[i].playerName;
+                        break;
+                    }
+                }
+            }
+
+            NetworkServer.SendToAll(new ChatNetworkMessage
+            {
+                senderName = sender,
+                text = cleanText
+            });
+        }
+
+        public void SendChatMessage(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            string cleanText = text.Trim();
+            if (cleanText.Length > 140) cleanText = cleanText.Substring(0, 140);
+
+            if (NetworkClient.active)
+            {
+                NetworkClient.Send(new ChatNetworkMessage { senderName = string.Empty, text = cleanText });
+            }
+            else
+            {
+                string localName = CharacterSelectionData.GetCharacterName(CharacterSelectionData.CurrentCharacter);
+                OnChatMessageReceived?.Invoke(localName, cleanText);
+            }
         }
 
         public override void OnServerConnect(NetworkConnectionToClient conn)
@@ -621,6 +677,7 @@ namespace Pucaci.Network
                 OnLobbyStateChanged?.Invoke(msg.slots);
             });
             NetworkClient.RegisterHandler<MatchCountdownMessage>(msg => OnCountdownTick?.Invoke(msg.remaining));
+            NetworkClient.RegisterHandler<ChatNetworkMessage>(msg => OnChatMessageReceived?.Invoke(msg.senderName, msg.text));
             NetworkClient.RegisterHandler<MatchStartedMessage>(msg =>
             {
                 matchStarted = true;

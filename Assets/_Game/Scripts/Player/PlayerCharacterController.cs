@@ -6,7 +6,6 @@ using UnityEngine.InputSystem;
 namespace Pucaci.Player
 {
     [RequireComponent(typeof(CharacterController))]
-    [RequireComponent(typeof(Pucaci.Network.ProximityVoiceChat))]
     public class PlayerCharacterController : MonoBehaviour
     {
         public static readonly System.Collections.Generic.List<PlayerCharacterController> ActivePlayers = new System.Collections.Generic.List<PlayerCharacterController>();
@@ -524,11 +523,6 @@ namespace Pucaci.Player
 
         private void Awake()
         {
-            if (GetComponent<Pucaci.Network.ProximityVoiceChat>() == null)
-            {
-                gameObject.AddComponent<Pucaci.Network.ProximityVoiceChat>();
-            }
-
             controller = GetComponent<CharacterController>();
             sesajenInteractor = GetComponent<PlayerSesajenInteractor>();
             originalControllerHeight = controller.height;
@@ -967,8 +961,9 @@ namespace Pucaci.Player
             }
 #endif
 
-            // Jika menu pengaturan in-game sedang terbuka, biarkan kursor tetap terbuka
-            if (Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen)
+            // Jika menu pengaturan in-game atau chat sedang terbuka, biarkan kursor tetap terbuka
+            if ((Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen) ||
+                Pucaci.UI.MultiplayerNetworkHUD.IsChatTyping)
             {
                 return;
             }
@@ -996,7 +991,8 @@ namespace Pucaci.Player
         private bool IsPointerOverUI()
         {
             // Cek jika menu pengaturan in-game sedang terbuka
-            if (Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen)
+            if ((Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen) ||
+                Pucaci.UI.MultiplayerNetworkHUD.IsChatTyping)
             {
                 return true;
             }
@@ -1091,6 +1087,7 @@ namespace Pucaci.Player
             if (!isCursorLocked) return;
             if (Pucaci.UI.MinimapController.Instance != null && Pucaci.UI.MinimapController.Instance.IsFullMapOpen) return;
             if (Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen) return;
+            if (Pucaci.UI.MultiplayerNetworkHUD.IsChatTyping) return;
 
             Vector2 lookInput = Vector2.zero;
 
@@ -1135,6 +1132,7 @@ namespace Pucaci.Player
         {
             Vector2 moveInput = GetMoveInput();
             if (IsLockedBySesajenInteraction() ||
+                Pucaci.UI.MultiplayerNetworkHUD.IsChatTyping ||
                 (Pucaci.UI.MinimapController.Instance != null && Pucaci.UI.MinimapController.Instance.IsFullMapOpen) ||
                 (Pucaci.UI.InGameSettingsUI.Instance != null && Pucaci.UI.InGameSettingsUI.Instance.IsOpen))
             {

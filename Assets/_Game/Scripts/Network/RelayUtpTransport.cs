@@ -147,7 +147,7 @@ namespace Pucaci.Network
                 if (!idToConn.TryGetValue(connId, out var conn)) continue;
 
                 NetworkEvent.Type evt;
-                while ((evt = serverDriver.PopEventForConnection(conn, out DataStreamReader stream)) != NetworkEvent.Type.Empty)
+                while ((evt = serverDriver.PopEventForConnection(conn, out DataStreamReader stream, out NetworkPipeline pipeline)) != NetworkEvent.Type.Empty)
                 {
                     if (evt == NetworkEvent.Type.Data)
                     {
@@ -159,7 +159,8 @@ namespace Pucaci.Network
                                 stream.ReadBytes(tmp);
                                 NativeArray<byte>.Copy(tmp, 0, receiveScratch, 0, len);
                             }
-                            OnServerDataReceived?.Invoke(connId, new ArraySegment<byte>(receiveScratch, 0, len), Channels.Reliable);
+                            int ch = (pipeline == serverUnreliablePipeline) ? Channels.Unreliable : Channels.Reliable;
+                            OnServerDataReceived?.Invoke(connId, new ArraySegment<byte>(receiveScratch, 0, len), ch);
                         }
                     }
                     else if (evt == NetworkEvent.Type.Disconnect)
@@ -178,7 +179,7 @@ namespace Pucaci.Network
             if (serverPendingFlush && serverActive && serverDriver.IsCreated)
             {
                 serverPendingFlush = false;
-                serverDriver.ScheduleUpdate().Complete();
+                serverDriver.ScheduleFlushSend(default).Complete();
             }
         }
 
@@ -281,7 +282,7 @@ namespace Pucaci.Network
             }
 
             NetworkEvent.Type evt;
-            while ((evt = clientConnection.PopEvent(clientDriver, out DataStreamReader stream)) != NetworkEvent.Type.Empty)
+            while ((evt = clientConnection.PopEvent(clientDriver, out DataStreamReader stream, out NetworkPipeline pipeline)) != NetworkEvent.Type.Empty)
             {
                 if (evt == NetworkEvent.Type.Connect)
                 {
@@ -298,7 +299,8 @@ namespace Pucaci.Network
                             stream.ReadBytes(tmp);
                             NativeArray<byte>.Copy(tmp, 0, receiveScratch, 0, len);
                         }
-                        OnClientDataReceived?.Invoke(new ArraySegment<byte>(receiveScratch, 0, len), Channels.Reliable);
+                        int ch = (pipeline == clientUnreliablePipeline) ? Channels.Unreliable : Channels.Reliable;
+                        OnClientDataReceived?.Invoke(new ArraySegment<byte>(receiveScratch, 0, len), ch);
                     }
                 }
                 else if (evt == NetworkEvent.Type.Disconnect)
@@ -316,7 +318,7 @@ namespace Pucaci.Network
             if (clientPendingFlush && clientCreated && clientDriver.IsCreated)
             {
                 clientPendingFlush = false;
-                clientDriver.ScheduleUpdate().Complete();
+                clientDriver.ScheduleFlushSend(default).Complete();
             }
         }
 

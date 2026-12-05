@@ -74,6 +74,7 @@ namespace Pucaci.Player
         private KuntilanakChokeMechanic chokeMechanic;
         private AudioSource audioSource;
         private AudioSource transformAudioSource;
+        private float nextRemoteVisualAuditTime = 0f;
 
         private void Awake()
         {
@@ -127,6 +128,12 @@ namespace Pucaci.Player
             }
         }
 
+        public override void OnStartClient()
+        {
+            base.OnStartClient();
+            ApplyCurrentVisuals(false);
+        }
+
         private void Update()
         {
             if (transformCooldownTimer > 0f)
@@ -141,7 +148,25 @@ namespace Pucaci.Player
             {
                 try { isLocal = isLocalPlayer || isOwned; } catch { isLocal = true; }
             }
-            if (!isLocal) return;
+            if (!isLocal)
+            {
+                if (Time.time >= nextRemoteVisualAuditTime)
+                {
+                    nextRemoteVisualAuditTime = Time.time + 0.75f;
+                    if (modelManager != null)
+                    {
+                        CharacterType expected = (currentForm == ImpostorForm.Kuntilanak)
+                            ? CharacterType.Kuntilanak
+                            : (CharacterType)Mathf.Clamp(humanDisguiseIndex, 0, 4);
+                        if (modelManager.ActiveCharacterType != expected)
+                        {
+                            ApplyCurrentVisuals(false);
+                        }
+                    }
+                }
+                return;
+            }
+            if (Pucaci.UI.MultiplayerNetworkHUD.IsChatTyping) return;
 
             HandleMimicAndTransformInput();
             HandleDebugRoleToggle();
@@ -242,7 +267,7 @@ namespace Pucaci.Player
                 OnFormChangedEvent?.Invoke(currentForm);
                 if (netIdentity != null && netIdentity.netId != 0)
                 {
-                    RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+                    RpcBroadcastFormAndDisguise(currentRole, currentForm, humanDisguiseIndex);
                 }
             }
             else if (NetworkClient.active)
@@ -304,7 +329,7 @@ namespace Pucaci.Player
             OnFormChangedEvent?.Invoke(currentForm);
             if (NetworkServer.active && netIdentity != null && netIdentity.netId != 0)
             {
-                RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+                RpcBroadcastFormAndDisguise(currentRole, currentForm, humanDisguiseIndex);
             }
         }
 
@@ -327,7 +352,7 @@ namespace Pucaci.Player
                 OnFormChangedEvent?.Invoke(currentForm);
                 if (netIdentity != null && netIdentity.netId != 0)
                 {
-                    RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+                    RpcBroadcastFormAndDisguise(currentRole, currentForm, humanDisguiseIndex);
                 }
             }
             else if (NetworkClient.active)
@@ -352,7 +377,7 @@ namespace Pucaci.Player
             ApplyCurrentVisuals(true);
             OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
             OnFormChangedEvent?.Invoke(currentForm);
-            RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+            RpcBroadcastFormAndDisguise(currentRole, currentForm, humanDisguiseIndex);
         }
 
         [Command]
@@ -364,20 +389,22 @@ namespace Pucaci.Player
             {
                 if (connectionToClient != null)
                 {
-                    TargetRevertFormAndDisguise(connectionToClient, currentForm, humanDisguiseIndex);
+                    TargetRevertFormAndDisguise(connectionToClient, currentRole, currentForm, humanDisguiseIndex);
                 }
                 return;
             }
+            currentRole = PlayerRole.Impostor;
             currentForm = ImpostorForm.Kuntilanak;
             ApplyCurrentVisuals(true);
             OnFormChangedEvent?.Invoke(currentForm);
-            RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+            RpcBroadcastFormAndDisguise(currentRole, currentForm, humanDisguiseIndex);
         }
 
         [ClientRpc(channel = Channels.Reliable)]
-        private void RpcBroadcastFormAndDisguise(ImpostorForm form, int disguiseIdx)
+        private void RpcBroadcastFormAndDisguise(PlayerRole role, ImpostorForm form, int disguiseIdx)
         {
             if (NetworkServer.active) return;
+            currentRole = (form == ImpostorForm.Kuntilanak) ? PlayerRole.Impostor : role;
             humanDisguiseIndex = disguiseIdx;
             currentForm = form;
             ApplyVisualState(form, disguiseIdx, !isLocalPlayer);
@@ -386,9 +413,10 @@ namespace Pucaci.Player
         }
 
         [TargetRpc]
-        private void TargetRevertFormAndDisguise(NetworkConnectionToClient target, ImpostorForm form, int disguiseIdx)
+        private void TargetRevertFormAndDisguise(NetworkConnectionToClient target, PlayerRole role, ImpostorForm form, int disguiseIdx)
         {
             if (NetworkServer.active) return;
+            currentRole = role;
             humanDisguiseIndex = disguiseIdx;
             currentForm = form;
             ApplyVisualState(form, disguiseIdx, false);
@@ -491,23 +519,15 @@ namespace Pucaci.Player
             int targetIndex = disguiseIdx;
             bool isKunti = false;
 
-            if (currentRole == PlayerRole.Survivor)
+            if (form == ImpostorForm.Kuntilanak)
             {
-                targetIndex = disguiseIdx;
-                isKunti = false;
+                targetIndex = 2; // Kuntilanak
+                isKunti = true;
             }
             else
             {
-                if (form == ImpostorForm.Kuntilanak)
-                {
-                    targetIndex = 2; // Kuntilanak
-                    isKunti = true;
-                }
-                else
-                {
-                    targetIndex = disguiseIdx;
-                    isKunti = false;
-                }
+                targetIndex = disguiseIdx;
+                isKunti = false;
             }
 
             modelManager.ApplyCharacter(targetIndex);

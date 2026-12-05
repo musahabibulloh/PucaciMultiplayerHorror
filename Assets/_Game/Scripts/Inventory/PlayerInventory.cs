@@ -315,6 +315,7 @@ namespace Pucaci.Inventory
 
             bool isLocal = (isLocalPlayer || (!NetworkClient.active && !NetworkServer.active));
             if (!isLocal) return;
+            if (Pucaci.UI.MultiplayerNetworkHUD.IsChatTyping) return;
 
             HandlePickupInput();
             HandleSlotInput();

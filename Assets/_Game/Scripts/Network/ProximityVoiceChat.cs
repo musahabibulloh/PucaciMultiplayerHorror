@@ -183,53 +183,22 @@ namespace Pucaci.Network
 
         private void Awake()
         {
-            cachedNetIdentity = GetComponent<NetworkIdentity>();
-            try
-            {
-                cachedOutputSampleRate = AudioSettings.outputSampleRate;
-                if (cachedOutputSampleRate <= 0) cachedOutputSampleRate = 48000;
-            }
-            catch
-            {
-                cachedOutputSampleRate = 48000;
-            }
-            minVoiceDistance = Mathf.Clamp(minVoiceDistance, 0.5f, 1.5f);
-            maxVoiceDistance = Mathf.Clamp(maxVoiceDistance, 4.0f, 8.0f);
-            isToggleActive = openMicByDefault;
-            IsSpeaking = openMicByDefault;
-            SetupSpatialAudioSource();
+            // Fitur voice dinonaktifkan sepenuhnya
+            enabled = false;
+            IsSpeaking = false;
+            return;
         }
 
-        private void Start()
-        {
-            bool isOffline = !NetworkClient.active && !NetworkServer.active;
-            if (SafeIsLocalPlayer || isOffline)
-            {
-                InitializeLocalVoice();
-            }
-        }
+        private void Start() { }
 
         public override void OnStartLocalPlayer()
         {
             base.OnStartLocalPlayer();
-            InitializeLocalVoice();
         }
 
         public override void OnStartClient()
         {
             base.OnStartClient();
-
-            if (!SafeIsLocalPlayer)
-            {
-                if (spatialAudioSource != null)
-                {
-                    spatialAudioSource.mute = false;
-                    if (!spatialAudioSource.isPlaying)
-                    {
-                        spatialAudioSource.Play();
-                    }
-                }
-            }
         }
 
         private void SetupSpatialAudioSource()
@@ -407,38 +376,12 @@ namespace Pucaci.Network
         /// </summary>
         public void ToggleVoice()
         {
-            isToggleActive = !isToggleActive;
-            IsSpeaking = isToggleActive;
-            Debug.Log($"<color=#00FFAA>[ProximityVoiceChat] Voice Toggled: {isToggleActive}</color>");
+            isToggleActive = false;
+            IsSpeaking = false;
         }
 
         private void Update()
         {
-            isVoiceStale = (Time.time - lastVoiceReceivedTime > 0.35f);
-
-            bool isLocal = SafeIsLocalPlayer || (!NetworkClient.active && !NetworkServer.active);
-            isLocalPlayerCached = isLocal;
-
-            if (isLocal)
-            {
-                if (!isLocalInitialized)
-                {
-                    InitializeLocalVoice();
-                }
-
-                // Deteksi input tombol V untuk mute/unmute open mic
-                CheckInputState();
-
-                // Jalankan transmisi audio jika sedang berbicara
-                UpdateLocalVoiceTransmission();
-
-                // Perbarui indikator voice di kanan bawah (sejajar bar darah)
-                UpdateLocalVoiceHUD();
-            }
-            else
-            {
-                UpdateRemoteProximityAttenuation();
-            }
         }
 
         private void UpdateRemoteProximityAttenuation()
@@ -685,25 +628,13 @@ namespace Pucaci.Network
         [Command(channel = Channels.Unreliable)]
         private void CmdSendVoice(byte[] pcmData, int sampleRate)
         {
-            if (pcmData == null || pcmData.Length == 0) return;
-
-            float relayRange = maxVoiceDistance + 4f;
-            var senderConn = netIdentity != null ? netIdentity.connectionToClient : null;
-            foreach (var conn in NetworkServer.connections.Values)
-            {
-                if (conn == null || conn == senderConn || conn.identity == null) continue;
-                if (Vector3.Distance(transform.position, conn.identity.transform.position) <= relayRange)
-                {
-                    TargetReceiveVoice(conn, pcmData, sampleRate);
-                }
-            }
+            return;
         }
 
         [TargetRpc(channel = Channels.Unreliable)]
         private void TargetReceiveVoice(NetworkConnectionToClient target, byte[] pcmData, int sampleRate)
         {
-            if (SafeIsLocalPlayer) return;
-            ReceiveVoicePacket(pcmData, sampleRate);
+            return;
         }
         #endregion
 

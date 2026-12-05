@@ -120,6 +120,8 @@ namespace Pucaci.UI
                 return;
             }
 
+            if (MultiplayerNetworkHUD.IsChatTyping) return;
+
             bool escPressed = false;
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)

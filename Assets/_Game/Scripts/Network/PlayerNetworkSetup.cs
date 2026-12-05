@@ -130,6 +130,7 @@ namespace Pucaci.Network
 
         private void Awake()
         {
+            syncInterval = 0f;
             if (characterController == null)
             {
                 characterController = GetComponent<PlayerCharacterController>();
@@ -182,12 +183,6 @@ namespace Pucaci.Network
             if (spectatorController == null)
             {
                 spectatorController = GetComponent<SpectatorController>();
-            }
-
-            // Pastikan komponen Proximity Voice Chat terpasang di setiap karakter
-            if (GetComponent<ProximityVoiceChat>() == null)
-            {
-                gameObject.AddComponent<ProximityVoiceChat>();
             }
 
             // Pastikan komponen Inventory terpasang di setiap karakter
@@ -291,6 +286,9 @@ namespace Pucaci.Network
                 var inv = GetComponent<Pucaci.Inventory.PlayerInventory>();
                 if (inv != null) ui.SetTargetInventory(inv);
             }
+
+            // Pastikan indikator Ping (ms) dan Text Chat selalu tersedia untuk pemain lokal
+            Pucaci.UI.MultiplayerNetworkHUD.EnsureInstance();
 
             // Pastikan ChokeHUDUI selalu aktif untuk efek layar gelap saat dicekik & flash merah serangan
             if (FindObjectOfType<Pucaci.UI.ChokeHUDUI>() == null)

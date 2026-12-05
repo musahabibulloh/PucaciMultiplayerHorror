@@ -86,6 +86,7 @@ namespace Pucaci.Player
 
         private void Awake()
         {
+            syncInterval = 0f;
             if (characterController == null) characterController = GetComponent<PlayerCharacterController>();
             if (flashlightController == null) flashlightController = GetComponent<FlashlightController>();
             if (footstepAudio == null) footstepAudio = GetComponent<PlayerFootstepAudio>();
