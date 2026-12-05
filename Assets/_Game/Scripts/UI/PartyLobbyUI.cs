@@ -100,6 +100,16 @@ namespace Pucaci.UI
                 netMgr.OnCountdownTick -= HandleCountdownTick;
                 netMgr.OnCountdownTick += HandleCountdownTick;
             }
+            if (PucaciMultiplayerLauncher.Instance != null)
+            {
+                PucaciMultiplayerLauncher.Instance.OnStatusChanged -= HandleLauncherStatusChanged;
+                PucaciMultiplayerLauncher.Instance.OnStatusChanged += HandleLauncherStatusChanged;
+            }
+        }
+
+        private void HandleLauncherStatusChanged(string _)
+        {
+            if (IsLobbyVisible) RefreshLobbyDisplay();
         }
 
         private void UnhookNetworkEvents()
@@ -108,6 +118,10 @@ namespace Pucaci.UI
             {
                 netMgr.OnLobbyStateChanged -= HandleLobbyStateChanged;
                 netMgr.OnCountdownTick -= HandleCountdownTick;
+            }
+            if (PucaciMultiplayerLauncher.Instance != null)
+            {
+                PucaciMultiplayerLauncher.Instance.OnStatusChanged -= HandleLauncherStatusChanged;
             }
         }
 
@@ -215,15 +229,30 @@ namespace Pucaci.UI
                 titleCountText.text = $"PARTY LOBBY  <color=#FFB347>({count} / {target})</color>";
             }
 
+            if (string.IsNullOrEmpty(currentPartyCode) &&
+                PucaciMultiplayerLauncher.Instance != null &&
+                !string.IsNullOrEmpty(PucaciMultiplayerLauncher.Instance.CurrentPartyCode))
+            {
+                currentPartyCode = PucaciMultiplayerLauncher.Instance.CurrentPartyCode;
+            }
+
             if (partyCodeText != null)
             {
                 if (!string.IsNullOrEmpty(currentPartyCode))
                 {
                     partyCodeText.text = $"KODE PARTY: <color=#FFB347><b>{currentPartyCode}</b></color>";
                 }
-                else
+                else if (Mirror.NetworkClient.isConnected || Mirror.NetworkServer.active)
                 {
                     partyCodeText.text = "TERHUBUNG KE PARTY";
+                }
+                else if (PucaciMultiplayerLauncher.Instance != null && !string.IsNullOrEmpty(PucaciMultiplayerLauncher.Instance.LastStatus))
+                {
+                    partyCodeText.text = $"<color=#AACCFF>{PucaciMultiplayerLauncher.Instance.LastStatus}</color>";
+                }
+                else
+                {
+                    partyCodeText.text = "MENGHUBUNGKAN...";
                 }
             }
             if (copyCodeButton != null)

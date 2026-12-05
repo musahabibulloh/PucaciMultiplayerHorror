@@ -1,8 +1,14 @@
 using System;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Tasks;
 using Mirror;
 using Pucaci.Core;
+using Unity.Networking.Transport.Relay;
+using Unity.Services.Authentication;
+using Unity.Services.Core;
+using Unity.Services.Relay;
+using Unity.Services.Relay.Models;
 using UnityEngine;
 
 namespace Pucaci.Network
@@ -19,6 +25,7 @@ namespace Pucaci.Network
 
         [Header("Configuration")]
         [SerializeField] private ushort defaultPort = 7777;
+        [SerializeField] private bool useUnityRelay = true;
 
         public bool IsAvailable => true;
         public string LastStatus { get; private set; } = "";
@@ -36,6 +43,11 @@ namespace Pucaci.Network
 
         public void Host()
         {
+            _ = HostAsync();
+        }
+
+        private async Task HostAsync()
+        {
             EnsureNetworkManager();
 
             if (NetworkManager.singleton == null)
@@ -44,14 +56,44 @@ namespace Pucaci.Network
                 return;
             }
 
-            SetStatus("Membuat Party (Host)...");
-            Debug.Log($"<color=#00FFAA>[PucaciMultiplayerLauncher] Memulai Host di port {defaultPort}</color>");
+            CurrentPartyCode = "";
+
+            if (useUnityRelay)
+            {
+                try
+                {
+                    SetStatus("Menghubungkan ke Unity Relay...");
+                    await EnsureUnityServicesSignedInAsync();
+
+                    Allocation allocation = await RelayService.Instance.CreateAllocationAsync(3);
+                    string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
+
+                    var relayTransport = GetOrAddRelayTransport();
+                    relayTransport.SetRelayServerData(new RelayServerData(allocation, "dtls"));
+                    SetActiveTransport(relayTransport);
+
+                    CurrentPartyCode = joinCode;
+                    NetworkManager.singleton.StartHost();
+                    SetStatus($"Party Relay dibuat! Kode: {CurrentPartyCode}");
+                    Debug.Log($"<color=#00FFAA>[PucaciMultiplayerLauncher] Unity Relay Host aktif! JoinCode={CurrentPartyCode}</color>");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"[PucaciMultiplayerLauncher] Unity Relay Host gagal, fallback ke LAN KCP: {ex.Message}");
+                }
+            }
+
+            SetStatus("Membuat Party (LAN)...");
+            Debug.Log($"<color=#00FFAA>[PucaciMultiplayerLauncher] Memulai Host LAN di port {defaultPort}</color>");
 
             try
             {
-                if (Transport.active is kcp2k.KcpTransport kcp)
+                var kcp = GetOrAddKcpTransport();
+                if (kcp != null)
                 {
                     kcp.Port = defaultPort;
+                    SetActiveTransport(kcp);
                 }
 
                 string localIp = GetLocalIPAddress();
@@ -69,6 +111,11 @@ namespace Pucaci.Network
 
         public void Join(string roomCodeOrIp)
         {
+            _ = JoinAsync(roomCodeOrIp);
+        }
+
+        private async Task JoinAsync(string roomCodeOrIp)
+        {
             EnsureNetworkManager();
 
             if (NetworkManager.singleton == null)
@@ -77,7 +124,41 @@ namespace Pucaci.Network
                 return;
             }
 
-            string targetAddress = string.IsNullOrWhiteSpace(roomCodeOrIp) ? "localhost" : roomCodeOrIp.Trim();
+            string raw = string.IsNullOrWhiteSpace(roomCodeOrIp) ? "localhost" : roomCodeOrIp.Trim();
+            bool isDirectLanOrIp =
+                raw.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                raw.Contains(":") ||
+                TryDecodePartyCode(raw, out _, out _) ||
+                IPAddress.TryParse(raw, out _);
+
+            if (useUnityRelay && !isDirectLanOrIp)
+            {
+                try
+                {
+                    string joinCode = raw.ToUpperInvariant();
+                    SetStatus($"Menghubungkan ke Relay ({joinCode})...");
+                    await EnsureUnityServicesSignedInAsync();
+
+                    JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(joinCode);
+                    var relayTransport = GetOrAddRelayTransport();
+                    relayTransport.SetRelayServerData(new RelayServerData(joinAllocation, "dtls"));
+                    SetActiveTransport(relayTransport);
+
+                    CurrentPartyCode = joinCode;
+                    NetworkManager.singleton.networkAddress = "unity-relay";
+                    NetworkManager.singleton.StartClient();
+                    Debug.Log($"<color=#00DDFF>[PucaciMultiplayerLauncher] Menghubungkan via Unity Relay JoinCode={joinCode}</color>");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    SetStatus($"Gagal gabung Relay: {ex.Message}");
+                    Debug.LogError($"[PucaciMultiplayerLauncher] Gagal Join Relay: {ex}");
+                    return;
+                }
+            }
+
+            string targetAddress = raw;
             ushort port = defaultPort;
 
             if (TryDecodePartyCode(targetAddress, out string decodedIp, out ushort decodedPort))
@@ -100,12 +181,14 @@ namespace Pucaci.Network
 
             try
             {
-                NetworkManager.singleton.networkAddress = targetAddress;
-                if (Transport.active is kcp2k.KcpTransport kcp)
+                var kcp = GetOrAddKcpTransport();
+                if (kcp != null)
                 {
                     kcp.Port = port;
+                    SetActiveTransport(kcp);
                 }
 
+                NetworkManager.singleton.networkAddress = targetAddress;
                 NetworkManager.singleton.StartClient();
             }
             catch (Exception ex)
@@ -113,6 +196,41 @@ namespace Pucaci.Network
                 SetStatus($"Gagal terhubung: {ex.Message}");
                 Debug.LogError($"[PucaciMultiplayerLauncher] Gagal StartClient: {ex}");
             }
+        }
+
+        private async Task EnsureUnityServicesSignedInAsync()
+        {
+            if (UnityServices.State == ServicesInitializationState.Uninitialized)
+            {
+                await UnityServices.InitializeAsync();
+            }
+            if (!AuthenticationService.Instance.IsSignedIn)
+            {
+                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+            }
+        }
+
+        private RelayUtpTransport GetOrAddRelayTransport()
+        {
+            var mgr = NetworkManager.singleton;
+            var relay = mgr.GetComponent<RelayUtpTransport>();
+            if (relay == null) relay = mgr.gameObject.AddComponent<RelayUtpTransport>();
+            return relay;
+        }
+
+        private kcp2k.KcpTransport GetOrAddKcpTransport()
+        {
+            var mgr = NetworkManager.singleton;
+            var kcp = mgr.GetComponent<kcp2k.KcpTransport>();
+            if (kcp == null) kcp = mgr.gameObject.AddComponent<kcp2k.KcpTransport>();
+            return kcp;
+        }
+
+        private void SetActiveTransport(Transport transport)
+        {
+            if (transport == null || NetworkManager.singleton == null) return;
+            NetworkManager.singleton.transport = transport;
+            Transport.active = transport;
         }
 
         public static string EncodePartyCode(string ipv4, ushort port = 7777)
