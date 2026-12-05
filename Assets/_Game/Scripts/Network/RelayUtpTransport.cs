@@ -26,6 +26,7 @@ namespace Pucaci.Network
         private NetworkPipeline serverReliablePipeline;
         private NetworkPipeline serverUnreliablePipeline;
         private bool serverActive;
+        private bool serverPendingFlush;
         private int nextConnectionId = 1;
         private readonly Dictionary<int, UtpConnection> idToConn = new Dictionary<int, UtpConnection>();
         private readonly Dictionary<UtpConnection, int> connToId = new Dictionary<UtpConnection, int>();
@@ -38,6 +39,7 @@ namespace Pucaci.Network
         private UtpConnection clientConnection;
         private bool clientCreated;
         private bool clientConnected;
+        private bool clientPendingFlush;
 
         private readonly byte[] receiveScratch = new byte[MaxReliableSize + 64];
 
@@ -172,7 +174,11 @@ namespace Pucaci.Network
 
         public override void ServerLateUpdate()
         {
-            // UTP mengirim buffer pada ScheduleUpdate di tick berikutnya
+            if (serverPendingFlush && serverActive && serverDriver.IsCreated)
+            {
+                serverPendingFlush = false;
+                serverDriver.ScheduleUpdate().Complete();
+            }
         }
 
         public override void ServerSend(int connectionId, ArraySegment<byte> segment, int channelId = Channels.Reliable)
@@ -189,6 +195,7 @@ namespace Pucaci.Network
                     writer.WriteBytes(tmp);
                 }
                 serverDriver.EndSend(writer);
+                serverPendingFlush = true;
                 OnServerDataSent?.Invoke(connectionId, segment, channelId);
             }
         }
@@ -299,6 +306,11 @@ namespace Pucaci.Network
 
         public override void ClientLateUpdate()
         {
+            if (clientPendingFlush && clientCreated && clientDriver.IsCreated)
+            {
+                clientPendingFlush = false;
+                clientDriver.ScheduleUpdate().Complete();
+            }
         }
 
         public override void ClientSend(ArraySegment<byte> segment, int channelId = Channels.Reliable)
@@ -314,6 +326,7 @@ namespace Pucaci.Network
                     writer.WriteBytes(tmp);
                 }
                 clientDriver.EndSend(writer);
+                clientPendingFlush = true;
                 OnClientDataSent?.Invoke(segment, channelId);
             }
         }

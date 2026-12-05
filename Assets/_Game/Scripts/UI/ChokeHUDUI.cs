@@ -394,8 +394,12 @@ namespace Pucaci.UI
             float targetBlack = 0f;
             float targetEyelid = 0f;
 
+            bool isGhostWaitingRespawn = isDead && localHealth != null &&
+                (localHealth.GhostRespawnRemainingSeconds > 0f ||
+                 (localSpectator != null && localSpectator.IsSelfCorpseSpectate));
+
             bool isGameOver = Pucaci.Gameplay.SesajenManager.Instance != null && Pucaci.Gameplay.SesajenManager.Instance.IsGameOver;
-            if (isGameOver)
+            if (isGameOver || isGhostWaitingRespawn)
             {
                 targetVignette = 0f;
                 targetBlack = 0f;

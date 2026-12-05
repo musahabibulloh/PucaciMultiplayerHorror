@@ -347,10 +347,6 @@ namespace Pucaci.Player
             SpawnGhostDispersionVFX(centerPos);
             PlayGhostDeathSFX(centerPos);
             yield return new WaitForSeconds(0.45f);
-            if (isDead)
-            {
-                SetGhostVisualsVisible(false);
-            }
             ghostDispersionCoroutine = null;
         }
 

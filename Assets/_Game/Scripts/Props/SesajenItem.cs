@@ -241,6 +241,8 @@ namespace Pucaci.Gameplay
             if (NetworkServer.active)
             {
                 isDestroyed = true;
+                ExecuteDestructionEffects();
+                SesajenManager.Instance?.NotifySesajenDestroyed(this);
             }
             else if (NetworkClient.active)
             {
@@ -259,6 +261,9 @@ namespace Pucaci.Gameplay
         {
             if (isDestroyed || !CanInteractWithSesajen()) return;
             isDestroyed = true;
+            ExecuteDestructionEffects();
+            SesajenManager.Instance?.NotifySesajenDestroyed(this);
+            Debug.Log($"[SESAJEN] CmdRequestDestroy diterima server untuk {gameObject.name}");
         }
 
         /// <summary>

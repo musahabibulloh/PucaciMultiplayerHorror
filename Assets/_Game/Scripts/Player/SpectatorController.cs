@@ -30,9 +30,11 @@ namespace Pucaci.Player
 
         [Header("Runtime State")]
         [SerializeField] private bool isSpectating = false;
+        [SerializeField] private bool isSelfCorpseSpectate = false;
         [SerializeField] private int currentTargetIndex = 0;
 
         public bool IsSpectating => isSpectating;
+        public bool IsSelfCorpseSpectate => isSelfCorpseSpectate;
 
         private Transform cameraRootTransform;
         private Camera spectatorCamera;
@@ -67,11 +69,35 @@ namespace Pucaci.Player
         {
             if (isSpectating) return;
 
+            isSelfCorpseSpectate = false;
             if (activationCoroutine != null)
             {
                 StopCoroutine(activationCoroutine);
             }
             activationCoroutine = StartCoroutine(ActivateSpectatorRoutine());
+        }
+
+        /// <summary>
+        /// Mode kamera khusus Hantu (Impostor) saat mati menunggu respawn:
+        /// kamera tidak gelap, melainkan menyorot mayatnya sendiri hingga respawn.
+        /// </summary>
+        public void StartSelfCorpseSpectating()
+        {
+            if (activationCoroutine != null)
+            {
+                StopCoroutine(activationCoroutine);
+                activationCoroutine = null;
+            }
+
+            isSelfCorpseSpectate = true;
+            isSpectating = true;
+            currentTarget = null;
+            alivePlayers.Clear();
+
+            if (cameraRootTransform != null)
+            {
+                cameraRootTransform.SetParent(null, true);
+            }
         }
 
         private IEnumerator ActivateSpectatorRoutine()
@@ -108,6 +134,7 @@ namespace Pucaci.Player
             }
 
             isSpectating = false;
+            isSelfCorpseSpectate = false;
             currentTarget = null;
             alivePlayers.Clear();
 
@@ -153,6 +180,7 @@ namespace Pucaci.Player
         private void Update()
         {
             if (!isSpectating) return;
+            if (isSelfCorpseSpectate) return;
 
             // Periksa jika target yang sedang ditonton tiba-tiba mati atau keluar dari game
             if (currentTarget == null || (currentTarget.GetComponent<PlayerHealth>() != null && currentTarget.GetComponent<PlayerHealth>().IsDead))
@@ -231,6 +259,34 @@ namespace Pucaci.Player
         {
             if (!isSpectating || cameraRootTransform == null) return;
 
+            if (isSelfCorpseSpectate)
+            {
+                Vector3 corpseCenter = transform.position + Vector3.up * 0.65f;
+                Vector3 backDir = (-transform.forward + Vector3.up * 0.65f).normalized;
+                Vector3 desiredPos = corpseCenter + backDir * 3.1f;
+
+                Vector3 dir = desiredPos - corpseCenter;
+                float dist = dir.magnitude;
+                if (dist > 0.01f)
+                {
+                    dir /= dist;
+                    int mask = ~LayerMask.GetMask("Ignore Raycast", "Player");
+                    if (Physics.SphereCast(corpseCenter, 0.22f, dir, out RaycastHit hit, dist, mask))
+                    {
+                        desiredPos = corpseCenter + dir * Mathf.Max(0.6f, hit.distance - 0.15f);
+                    }
+                }
+
+                cameraRootTransform.position = Vector3.Lerp(cameraRootTransform.position, desiredPos, Time.deltaTime * smoothSpeed);
+                Vector3 lookDir = corpseCenter - cameraRootTransform.position;
+                if (lookDir.sqrMagnitude > 0.001f)
+                {
+                    Quaternion targetRot = Quaternion.LookRotation(lookDir);
+                    cameraRootTransform.rotation = Quaternion.Slerp(cameraRootTransform.rotation, targetRot, Time.deltaTime * (smoothSpeed + 2f));
+                }
+                return;
+            }
+
             if (currentTarget != null)
             {
                 Vector3 targetHead = currentTarget.transform.position + Vector3.up * followHeight;
@@ -276,6 +332,21 @@ namespace Pucaci.Player
             GUI.color = new Color(0f, 0f, 0f, 0.75f);
             GUI.DrawTexture(new Rect(bannerX, bannerY, bannerWidth, bannerHeight), backgroundTex);
             GUI.color = Color.white;
+
+            if (isSelfCorpseSpectate)
+            {
+                var ghostHealth = GetComponent<PlayerHealth>();
+                float remaining = ghostHealth != null ? ghostHealth.GhostRespawnRemainingSeconds : 0f;
+                int secs = Mathf.CeilToInt(remaining);
+
+                GUI.Label(new Rect(bannerX, bannerY + 6f, bannerWidth, 22f), "— HANTU TEWAS —", headerStyle);
+                string countdownText = remaining > 0f
+                    ? $"Respawn kembali dalam hitungan {secs} detik"
+                    : "Bersiap respawn kembali...";
+                GUI.Label(new Rect(bannerX, bannerY + 28f, bannerWidth, 28f), countdownText, nameStyle);
+                GUI.Label(new Rect(bannerX, bannerY + 58f, bannerWidth, 20f), "Menunggu kebangkitan kembali...", instructionStyle);
+                return;
+            }
 
             // Judul Banner
             GUI.Label(new Rect(bannerX, bannerY + 6f, bannerWidth, 22f), "— MODE SPECTATOR (PENONTON) —", headerStyle);

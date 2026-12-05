@@ -228,6 +228,14 @@ namespace Pucaci.Gameplay
                 }
             }
 
+            if (NetworkClient.active && !NetworkServer.active)
+            {
+                // Jangan menimpa SyncVar dari server pada pure client
+                int displayTotal = totalSesajen > 0 ? totalSesajen : registeredSesajen.Count;
+                OnObjectiveProgressChanged?.Invoke(destroyedCount, displayTotal);
+                return;
+            }
+
             totalSesajen = registeredSesajen.Count;
             int countDestroyed = 0;
             foreach (var s in registeredSesajen)

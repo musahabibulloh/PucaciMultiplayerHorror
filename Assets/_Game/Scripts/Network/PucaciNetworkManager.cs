@@ -134,6 +134,7 @@ namespace Pucaci.Network
             base.Awake();
             dontDestroyOnLoad = true;
             runInBackground = true;
+            sendRate = 60;
             maxConnections = 4;
             playerSpawnMethod = PlayerSpawnMethod.RoundRobin;
             autoCreatePlayer = false;
@@ -1300,8 +1301,9 @@ namespace Pucaci.Network
             {
                 if (activeKerisPickups[i].id == kerisId)
                 {
-                    if (Vector3.Distance(playerPosition, activeKerisPickups[i].position) > 5.0f)
+                    if (Vector3.Distance(playerPosition, activeKerisPickups[i].position) > 8.0f)
                     {
+                        Debug.LogWarning($"[Keris] Claim ditolak untuk id={kerisId}, jarak={Vector3.Distance(playerPosition, activeKerisPickups[i].position):F2}m");
                         return false;
                     }
                     activeKerisPickups.RemoveAt(i);

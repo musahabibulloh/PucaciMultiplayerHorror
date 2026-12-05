@@ -182,16 +182,44 @@ namespace Pucaci.UI
         }
 
         private bool lastDisplayedImpostorState = false;
+        private int lastDisplayedDestroyed = -1;
+        private int lastDisplayedTotal = -1;
+        private SesajenManager subscribedManager;
+
+        private void EnsureManagerSubscription()
+        {
+            var mgr = SesajenManager.Instance;
+            if (mgr == null || subscribedManager == mgr) return;
+
+            if (subscribedManager != null)
+            {
+                subscribedManager.OnObjectiveProgressChanged -= UpdateObjectiveDisplay;
+                subscribedManager.OnSurvivorVictory -= ShowSurvivorVictoryScreen;
+                subscribedManager.OnImpostorVictory -= ShowImpostorVictoryScreen;
+            }
+
+            subscribedManager = mgr;
+            mgr.OnObjectiveProgressChanged += UpdateObjectiveDisplay;
+            mgr.OnSurvivorVictory += ShowSurvivorVictoryScreen;
+            mgr.OnImpostorVictory += ShowImpostorVictoryScreen;
+            UpdateObjectiveDisplay(mgr.DestroyedCount, mgr.TotalSesajen);
+        }
 
         private void Update()
         {
+            EnsureManagerSubscription();
             UpdateMatchTimerUI();
-            if (localRoleManager != null && localRoleManager.IsImpostor != lastDisplayedImpostorState)
+            var mgr = SesajenManager.Instance;
+            bool roleChanged = (localRoleManager != null && localRoleManager.IsImpostor != lastDisplayedImpostorState);
+            bool progressChanged = (mgr != null && (mgr.DestroyedCount != lastDisplayedDestroyed || mgr.TotalSesajen != lastDisplayedTotal));
+            if (roleChanged || progressChanged)
             {
-                lastDisplayedImpostorState = localRoleManager.IsImpostor;
-                if (SesajenManager.Instance != null)
+                if (localRoleManager != null) lastDisplayedImpostorState = localRoleManager.IsImpostor;
+                if (mgr != null)
                 {
-                    UpdateObjectiveDisplay(SesajenManager.Instance.DestroyedCount, SesajenManager.Instance.TotalSesajen);
+                    lastDisplayedDestroyed = mgr.DestroyedCount;
+                    lastDisplayedTotal = mgr.TotalSesajen;
+                    UpdateObjectiveDisplay(mgr.DestroyedCount, mgr.TotalSesajen);
                 }
             }
             if (crosshairRadialRing == null || crosshairRadialRingBG == null)

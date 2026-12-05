@@ -205,7 +205,11 @@ namespace Pucaci.Network
             if (isLocalPlayer && spectatorController != null)
             {
                 var rm = GetComponent<Pucaci.Player.PlayerRoleManager>();
-                if (rm == null || !rm.IsImpostor)
+                if (rm != null && rm.IsImpostor)
+                {
+                    spectatorController.StartSelfCorpseSpectating();
+                }
+                else
                 {
                     spectatorController.StartSpectating();
                 }
@@ -398,6 +402,20 @@ namespace Pucaci.Network
 
             if (!isLocal && characterController != null)
             {
+                // Pastikan posisi Y pemain lain menempel tepat di permukaan tanah agar tidak mengambang di POV pemain lain
+                var health = GetComponent<PlayerHealth>();
+                var roleMgr = GetComponent<Pucaci.Player.PlayerRoleManager>();
+                bool isDeadRemote = (health != null && health.IsDead) || characterController.IsDead;
+                bool isFlyingGhost = (roleMgr != null && roleMgr.IsKuntilanakForm);
+                if (!isDeadRemote && !isFlyingGhost && !characterController.IsChokeLifted)
+                {
+                    float groundY = characterController.GetGroundHeight(transform.position);
+                    if (groundY > -1000f && Mathf.Abs(transform.position.y - groundY) > 0.04f)
+                    {
+                        transform.position = new Vector3(transform.position.x, groundY, transform.position.z);
+                    }
+                }
+
                 characterController.LockRemoteModelAndHipsLateUpdate();
             }
 

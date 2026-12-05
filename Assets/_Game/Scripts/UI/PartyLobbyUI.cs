@@ -597,16 +597,9 @@ namespace Pucaci.UI
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -104f), new Vector2(300f, 28f), TextAlignmentOptions.Center);
             copyFeedbackText.color = new Color(0.4f, 1f, 0.6f);
 
-            // Bottom-Left: Pilih Karakter button
-            chooseCharButton = CreateButton(transform, "ChooseCharBtn", "PILIH KARAKTER", new Color(0.16f, 0.19f, 0.25f, 0.95f),
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(38f, 38f), new Vector2(260f, 64f));
-            chooseCharButton.onClick.AddListener(() =>
-            {
-                if (charPickerPopup != null) charPickerPopup.SetActive(!charPickerPopup.activeSelf);
-            });
-
-            // Character picker popup above ChooseCharBtn
-            BuildCharacterPickerPopup();
+            // Tombol Pilih Karakter di lobby dinonaktifkan sesuai permintaan (karakter otomatis/acak dari server)
+            chooseCharButton = null;
+            charPickerPopup = null;
 
             // Bottom-Right: READY button + Leave Party + Status
             readyButton = CreateButton(transform, "ReadyBtn", "READY", new Color(0.92f, 0.36f, 0.08f, 1f),

@@ -19,11 +19,11 @@ namespace Pucaci.Audio
 
         [Header("Volume Settings")]
         [Range(0f, 1f)]
-        [SerializeField] private float ambienceBaseVolume = 0.08f;
+        [SerializeField] private float ambienceBaseVolume = 0.38f;
         [Range(0f, 1f)]
-        [SerializeField] private float tensionBgmBaseVolume = 0.03f;
+        [SerializeField] private float tensionBgmBaseVolume = 0.24f;
         [Range(0f, 1f)]
-        [SerializeField] private float accentBaseVolume = 0.04f;
+        [SerializeField] private float accentBaseVolume = 0.28f;
 
         [Header("Eerie Accent Timing (detik)")]
         [SerializeField] private Vector2 accentIntervalRange = new Vector2(22f, 45f);
@@ -41,6 +41,11 @@ namespace Pucaci.Audio
                 return;
             }
             Instance = this;
+
+            // Pastikan volume BGM cukup terdengar meski nilai serialisasi di scene sebelumnya sangat kecil
+            ambienceBaseVolume = Mathf.Max(ambienceBaseVolume, 0.35f);
+            tensionBgmBaseVolume = Mathf.Max(tensionBgmBaseVolume, 0.22f);
+            accentBaseVolume = Mathf.Max(accentBaseVolume, 0.26f);
 
             SetupSources();
             ResolveFallbackClipsInEditor();

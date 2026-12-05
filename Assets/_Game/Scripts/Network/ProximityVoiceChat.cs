@@ -25,10 +25,10 @@ namespace Pucaci.Network
 
         [Header("Jarak Suara (Proximity 3D Settings)")]
         [Tooltip("Jarak minimum di mana suara terdengar 100% penuh dan sangat jelas (meter)")]
-        [SerializeField] private float minVoiceDistance = 2.0f;
+        [SerializeField] private float minVoiceDistance = 1.2f;
 
         [Tooltip("Jarak maksimum di mana suara memudar hingga tidak terdengar sama sekali (meter)")]
-        [SerializeField] private float maxVoiceDistance = 25.0f;
+        [SerializeField] private float maxVoiceDistance = 7.5f;
 
         [Tooltip("Mode redaman suara berdasarkan jarak")]
         [SerializeField] private AudioRolloffMode rolloffMode = AudioRolloffMode.Linear;
@@ -105,11 +105,19 @@ namespace Pucaci.Network
         private float lastVoiceReceivedTime = 0f;
         private int cachedOutputSampleRate = 48000;
         private volatile bool isVoiceStale = true;
+        private volatile float currentRemoteVoiceGain = 0f;
 
         // Sprite Logo Suara & Overhead Indicator (Di atas kepala pemain)
         private static Sprite cachedSpeakerSprite;
         private GameObject overheadVoiceIndicator;
         private SpriteRenderer overheadVoiceRenderer;
+
+        // UI Indikator Voice Kecil di Kanan Bawah (sejajar bar darah)
+        private GameObject localVoiceHudRoot;
+        private Image localVoiceHudBg;
+        private Image localVoiceHudIcon;
+        private Image localVoiceHudLevelFill;
+        private TMPro.TMP_Text localVoiceHudLabel;
 
         public static Sprite GetSpeakerSprite()
         {
@@ -185,6 +193,8 @@ namespace Pucaci.Network
             {
                 cachedOutputSampleRate = 48000;
             }
+            minVoiceDistance = Mathf.Clamp(minVoiceDistance, 0.5f, 1.5f);
+            maxVoiceDistance = Mathf.Clamp(maxVoiceDistance, 4.0f, 8.0f);
             isToggleActive = openMicByDefault;
             IsSpeaking = openMicByDefault;
             SetupSpatialAudioSource();
@@ -209,12 +219,15 @@ namespace Pucaci.Network
         {
             base.OnStartClient();
 
-            if (!SafeIsLocalPlayer && spatialAudioSource != null)
+            if (!SafeIsLocalPlayer)
             {
-                spatialAudioSource.mute = false;
-                if (!spatialAudioSource.isPlaying)
+                if (spatialAudioSource != null)
                 {
-                    spatialAudioSource.Play();
+                    spatialAudioSource.mute = false;
+                    if (!spatialAudioSource.isPlaying)
+                    {
+                        spatialAudioSource.Play();
+                    }
                 }
             }
         }
@@ -281,6 +294,8 @@ namespace Pucaci.Network
             isLocalInitialized = true;
             LocalInstance = this;
 
+            minVoiceDistance = Mathf.Clamp(minVoiceDistance, 0.5f, 1.5f);
+            maxVoiceDistance = Mathf.Clamp(maxVoiceDistance, 4.0f, 8.0f);
             isToggleActive = openMicByDefault;
             IsSpeaking = openMicByDefault;
 
@@ -305,6 +320,7 @@ namespace Pucaci.Network
             }
 
             StartMicrophoneCapture();
+            BuildLocalVoiceHUD();
 
             if (NetworkClient.active)
             {
@@ -415,6 +431,64 @@ namespace Pucaci.Network
 
                 // Jalankan transmisi audio jika sedang berbicara
                 UpdateLocalVoiceTransmission();
+
+                // Perbarui indikator voice di kanan bawah (sejajar bar darah)
+                UpdateLocalVoiceHUD();
+            }
+            else
+            {
+                UpdateRemoteProximityAttenuation();
+            }
+        }
+
+        private void UpdateRemoteProximityAttenuation()
+        {
+            float atten = 0f;
+            Vector3 listenerPos = Vector3.zero;
+            bool hasListener = false;
+
+            if (LocalInstance != null)
+            {
+                listenerPos = LocalInstance.transform.position;
+                hasListener = true;
+            }
+            else if (Camera.main != null)
+            {
+                listenerPos = Camera.main.transform.position;
+                hasListener = true;
+            }
+
+            if (hasListener)
+            {
+                float dist = Vector3.Distance(listenerPos, transform.position);
+                if (dist <= minVoiceDistance)
+                {
+                    atten = 1f;
+                }
+                else if (dist < maxVoiceDistance)
+                {
+                    float t = Mathf.InverseLerp(minVoiceDistance, maxVoiceDistance, dist);
+                    atten = Mathf.Pow(1f - t, 2.2f);
+                }
+                else
+                {
+                    atten = 0f;
+                }
+            }
+
+            float volMult = 0.8f;
+            if (Pucaci.UI.SettingsManager.Instance != null)
+            {
+                volMult = Mathf.Clamp01(Pucaci.UI.SettingsManager.Instance.MasterVolume) *
+                          Mathf.Clamp01(Pucaci.UI.SettingsManager.Instance.VoiceVolume);
+            }
+
+            currentRemoteVoiceGain = atten * volMult;
+
+            if (spatialAudioSource != null)
+            {
+                spatialAudioSource.volume = currentRemoteVoiceGain;
+                spatialAudioSource.mute = (atten <= 0.001f);
             }
         }
 
@@ -496,7 +570,7 @@ namespace Pucaci.Network
                     }
                     CurrentMicLevel = 0.15f;
                     byte[] simBytes = FloatToPcm16(simChunk);
-                    if (NetworkClient.active) CmdSendVoice(simBytes, voipSampleRate);
+                    if (NetworkClient.active) SendVoiceChunked(simBytes, voipSampleRate);
                     if (loopbackSelfAudio) ReceiveVoicePacket(simBytes, voipSampleRate);
                 }
                 return;
@@ -559,10 +633,10 @@ namespace Pucaci.Network
                 float[] voipChunk = Downsample(chunk, hardwareSampleRate, voipSampleRate);
                 byte[] pcmBytes = FloatToPcm16(voipChunk);
 
-                // Kirim via Reliable channel (bebas packet drop KCP)
+                // Kirim via Unreliable channel dalam potongan <= 800 byte agar selalu di bawah batas MTU/batch Mirror (1190 byte)
                 if (NetworkClient.active)
                 {
-                    CmdSendVoice(pcmBytes, voipSampleRate);
+                    SendVoiceChunked(pcmBytes, voipSampleRate);
                 }
 
                 // Loopback sidetone lokal
@@ -570,6 +644,30 @@ namespace Pucaci.Network
                 {
                     ReceiveVoicePacket(pcmBytes, voipSampleRate);
                 }
+            }
+        }
+
+        private const int MaxVoipChunkBytes = 800; // 400 sampel PCM16 = 25ms @ 16kHz, aman di bawah batas batch 1190 byte
+
+        private void SendVoiceChunked(byte[] pcmBytes, int sampleRate)
+        {
+            if (pcmBytes == null || pcmBytes.Length == 0) return;
+            if (pcmBytes.Length <= MaxVoipChunkBytes)
+            {
+                CmdSendVoice(pcmBytes, sampleRate);
+                return;
+            }
+
+            int offset = 0;
+            while (offset < pcmBytes.Length)
+            {
+                int count = Mathf.Min(MaxVoipChunkBytes, pcmBytes.Length - offset);
+                // Pastikan kelipatan 2 byte (PCM16)
+                if ((count & 1) != 0 && count > 1) count--;
+                byte[] slice = new byte[count];
+                Buffer.BlockCopy(pcmBytes, offset, slice, 0, count);
+                CmdSendVoice(slice, sampleRate);
+                offset += count;
             }
         }
 
@@ -588,11 +686,21 @@ namespace Pucaci.Network
         private void CmdSendVoice(byte[] pcmData, int sampleRate)
         {
             if (pcmData == null || pcmData.Length == 0) return;
-            RpcReceiveVoice(pcmData, sampleRate);
+
+            float relayRange = maxVoiceDistance + 4f;
+            var senderConn = netIdentity != null ? netIdentity.connectionToClient : null;
+            foreach (var conn in NetworkServer.connections.Values)
+            {
+                if (conn == null || conn == senderConn || conn.identity == null) continue;
+                if (Vector3.Distance(transform.position, conn.identity.transform.position) <= relayRange)
+                {
+                    TargetReceiveVoice(conn, pcmData, sampleRate);
+                }
+            }
         }
 
-        [ClientRpc(channel = Channels.Unreliable, includeOwner = false)]
-        private void RpcReceiveVoice(byte[] pcmData, int sampleRate)
+        [TargetRpc(channel = Channels.Unreliable)]
+        private void TargetReceiveVoice(NetworkConnectionToClient target, byte[] pcmData, int sampleRate)
         {
             if (SafeIsLocalPlayer) return;
             ReceiveVoicePacket(pcmData, sampleRate);
@@ -654,8 +762,9 @@ namespace Pucaci.Network
                     ? (writeIndex - currentPos)
                     : (RingBufferSize - currentPos + writeIndex);
 
-                // Jika audio hening > 0.35 detik atau buffer hampir kosong
-                if (buffered < 64 || isVoiceStale)
+                // Jika audio hening > 0.35 detik, buffer hampir kosong, atau di luar jangkauan suara
+                float gain = isLocalPlayerCached ? 1f : currentRemoteVoiceGain;
+                if (buffered < 64 || isVoiceStale || gain <= 0.001f)
                 {
                     for (int i = 0; i < data.Length; i++) data[i] = 0f;
                     return;
@@ -673,7 +782,7 @@ namespace Pucaci.Network
                     int nextIdx = (curIdx + 1) % RingBufferSize;
                     float frac = playbackPosition - (int)playbackPosition;
 
-                    float sample = Mathf.Lerp(ringBuffer[curIdx], ringBuffer[nextIdx], frac);
+                    float sample = Mathf.Lerp(ringBuffer[curIdx], ringBuffer[nextIdx], frac) * gain;
 
                     for (int c = 0; c < channels; c++)
                     {
@@ -781,8 +890,134 @@ namespace Pucaci.Network
         }
         #endregion
 
+        #region Local Voice Indicator HUD (Kanan Bawah sejajar Bar Darah)
+        private void BuildLocalVoiceHUD()
+        {
+            if (localVoiceHudRoot != null) return;
+
+            Canvas targetCanvas = null;
+            var healthUi = FindObjectOfType<Pucaci.UI.HealthUI>();
+            if (healthUi != null)
+            {
+                targetCanvas = healthUi.GetComponentInParent<Canvas>();
+            }
+            if (targetCanvas == null)
+            {
+                var hudObj = new GameObject("VoiceIndicatorCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+                targetCanvas = hudObj.GetComponent<Canvas>();
+                targetCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                targetCanvas.sortingOrder = 50;
+                var scaler = hudObj.GetComponent<CanvasScaler>();
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1920f, 1080f);
+                scaler.matchWidthOrHeight = 0.5f;
+            }
+
+            // Panel kecil di kanan bawah sejajar dengan HealthBarPanel (y = 16)
+            localVoiceHudRoot = new GameObject("VoiceIndicatorBadge", typeof(RectTransform), typeof(Image), typeof(Button));
+            localVoiceHudRoot.transform.SetParent(targetCanvas.transform, false);
+
+            var rt = localVoiceHudRoot.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = new Vector2(-32f, 16f);
+            rt.sizeDelta = new Vector2(144f, 34f);
+
+            localVoiceHudBg = localVoiceHudRoot.GetComponent<Image>();
+            localVoiceHudBg.color = new Color(0.07f, 0.09f, 0.12f, 0.85f);
+
+            var btn = localVoiceHudRoot.GetComponent<Button>();
+            btn.onClick.AddListener(ToggleVoice);
+
+            // Ikon speaker
+            var iconObj = new GameObject("VoiceIcon", typeof(RectTransform), typeof(Image));
+            iconObj.transform.SetParent(localVoiceHudRoot.transform, false);
+            var iconRt = iconObj.GetComponent<RectTransform>();
+            iconRt.anchorMin = new Vector2(0f, 0.5f);
+            iconRt.anchorMax = new Vector2(0f, 0.5f);
+            iconRt.pivot = new Vector2(0f, 0.5f);
+            iconRt.anchoredPosition = new Vector2(8f, 0f);
+            iconRt.sizeDelta = new Vector2(20f, 20f);
+            localVoiceHudIcon = iconObj.GetComponent<Image>();
+            localVoiceHudIcon.sprite = GetSpeakerSprite();
+            localVoiceHudIcon.preserveAspect = true;
+
+            // Teks status "MIC [V]" / "MUTE [V]"
+            var lblObj = new GameObject("VoiceLabel", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            lblObj.transform.SetParent(localVoiceHudRoot.transform, false);
+            var lblRt = lblObj.GetComponent<RectTransform>();
+            lblRt.anchorMin = new Vector2(0f, 0f);
+            lblRt.anchorMax = new Vector2(1f, 1f);
+            lblRt.offsetMin = new Vector2(32f, 4f);
+            lblRt.offsetMax = new Vector2(-8f, -2f);
+            localVoiceHudLabel = lblObj.GetComponent<TMPro.TextMeshProUGUI>();
+            localVoiceHudLabel.fontSize = 12f;
+            localVoiceHudLabel.fontStyle = TMPro.FontStyles.Bold;
+            localVoiceHudLabel.enableWordWrapping = false;
+            localVoiceHudLabel.alignment = TMPro.TextAlignmentOptions.Left;
+
+            // Garis level suara tipis di bagian bawah badge
+            var lvlBgObj = new GameObject("LevelBg", typeof(RectTransform), typeof(Image));
+            lvlBgObj.transform.SetParent(localVoiceHudRoot.transform, false);
+            var lvlBgRt = lvlBgObj.GetComponent<RectTransform>();
+            lvlBgRt.anchorMin = new Vector2(0f, 0f);
+            lvlBgRt.anchorMax = new Vector2(1f, 0f);
+            lvlBgRt.pivot = new Vector2(0.5f, 0f);
+            lvlBgRt.anchoredPosition = new Vector2(0f, 0f);
+            lvlBgRt.sizeDelta = new Vector2(0f, 3f);
+            lvlBgObj.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.12f);
+
+            var lvlFillObj = new GameObject("LevelFill", typeof(RectTransform), typeof(Image));
+            lvlFillObj.transform.SetParent(lvlBgObj.transform, false);
+            var lvlFillRt = lvlFillObj.GetComponent<RectTransform>();
+            lvlFillRt.anchorMin = new Vector2(0f, 0f);
+            lvlFillRt.anchorMax = new Vector2(0f, 1f);
+            lvlFillRt.offsetMin = Vector2.zero;
+            lvlFillRt.offsetMax = Vector2.zero;
+            localVoiceHudLevelFill = lvlFillObj.GetComponent<Image>();
+            localVoiceHudLevelFill.color = new Color(0.15f, 0.95f, 0.55f, 1f);
+        }
+
+        private void UpdateLocalVoiceHUD()
+        {
+            if (localVoiceHudRoot == null) return;
+
+            bool active = IsSpeaking;
+            if (localVoiceHudIcon != null)
+            {
+                localVoiceHudIcon.color = active
+                    ? new Color(0.18f, 0.96f, 0.58f, 1f)
+                    : new Color(0.90f, 0.30f, 0.32f, 0.85f);
+            }
+            if (localVoiceHudLabel != null)
+            {
+                localVoiceHudLabel.text = active ? "VOICE [V]" : "MUTE [V]";
+                localVoiceHudLabel.color = active
+                    ? new Color(0.88f, 1f, 0.94f, 1f)
+                    : new Color(0.75f, 0.75f, 0.78f, 0.85f);
+            }
+            if (localVoiceHudBg != null)
+            {
+                localVoiceHudBg.color = active
+                    ? new Color(0.06f, 0.14f, 0.11f, 0.88f)
+                    : new Color(0.10f, 0.08f, 0.09f, 0.82f);
+            }
+            if (localVoiceHudLevelFill != null)
+            {
+                float norm = active ? Mathf.Clamp01(CurrentMicLevel * 8f) : 0f;
+                var rt = localVoiceHudLevelFill.rectTransform;
+                rt.anchorMax = new Vector2(Mathf.Lerp(rt.anchorMax.x, norm, Time.deltaTime * 16f), 1f);
+            }
+        }
+        #endregion
+
         private void OnDestroy()
         {
+            if (localVoiceHudRoot != null)
+            {
+                Destroy(localVoiceHudRoot);
+            }
             if (micClip != null && !string.IsNullOrEmpty(activeMicDevice))
             {
                 if (Microphone.IsRecording(activeMicDevice))

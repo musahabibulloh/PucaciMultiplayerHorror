@@ -57,8 +57,16 @@ namespace Pucaci.Inventory
         public event Action<string> OnFeedbackMessage;
         public event Action<Vector3> OnKentonganAlertReceived;
 
-        public int EquippedSlotIndex => equippedSlotIndex;
-        public ItemType EquippedItem => (equippedSlotIndex >= 0 && equippedSlotIndex < slots.Count) ? slots[equippedSlotIndex] : ItemType.None;
+        public int EquippedSlotIndex => predictedEquippedSlotIndex ?? equippedSlotIndex;
+        public ItemType EquippedItem
+        {
+            get
+            {
+                int idx = EquippedSlotIndex;
+                return (idx >= 0 && idx < slots.Count) ? slots[idx] : ItemType.None;
+            }
+        }
+        private int? predictedEquippedSlotIndex;
         public int SlotCount => slots.Count;
         public GameObject CurrentHandItemInstance => currentHandItemInstance;
         public Transform RightHandBone => rightHandBone;
@@ -451,10 +459,15 @@ namespace Pucaci.Inventory
                 var control = Keyboard.current[newKey];
                 if (control != null && control.wasPressedThisFrame) return true;
             }
-            return false;
-#else
-            return Input.GetKeyDown(legacyKey);
 #endif
+            try
+            {
+                return Input.GetKeyDown(legacyKey);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -488,9 +501,13 @@ namespace Pucaci.Inventory
             }
 
             // Kasus 2: Slot Berisi Item
-            int targetIdx = (equippedSlotIndex == slotIndex) ? -1 : slotIndex;
+            int targetIdx = (EquippedSlotIndex == slotIndex) ? -1 : slotIndex;
             if (NetworkClient.active)
             {
+                // Client-side prediction agar ganti ke tangan kosong <-> senter/item langsung 0ms tanpa menunggu round-trip Relay
+                predictedEquippedSlotIndex = targetIdx;
+                RefreshHandVisual();
+                OnEquippedChanged?.Invoke(targetIdx);
                 CmdEquipSlot(targetIdx);
             }
             else
@@ -752,10 +769,23 @@ namespace Pucaci.Inventory
         public void CmdPickupManagedKeris(int kerisId)
         {
             if (IsOwnerDead() || IsInGhostForm()) return;
-            if (slots.Count >= MaxSlots || HasItem(ItemType.Keris)) return;
+            if (HasItem(ItemType.Keris))
+            {
+                RpcShowToast("Kamu sudah membawa Keris!");
+                return;
+            }
+            if (slots.Count >= MaxSlots)
+            {
+                RpcShowToast($"Inventory Penuh! (Maks {MaxSlots} Slot)");
+                return;
+            }
 
             var netMgr = Pucaci.Network.PucaciNetworkManager.singleton;
-            if (netMgr == null || !netMgr.TryServerClaimKeris(kerisId, transform.position)) return;
+            if (netMgr == null || !netMgr.TryServerClaimKeris(kerisId, transform.position))
+            {
+                RpcShowToast("Gagal mengambil Keris (terlalu jauh atau sudah diambil).");
+                return;
+            }
 
             slots.Add(ItemType.Keris);
             if (equippedSlotIndex == -1)
@@ -763,6 +793,7 @@ namespace Pucaci.Inventory
                 equippedSlotIndex = slots.Count - 1;
             }
             RpcPlayPickupSFX();
+            RpcShowToast($"Mengambil Keris (Slot {slots.Count})");
         }
 
         [Command]
@@ -1038,9 +1069,14 @@ namespace Pucaci.Inventory
 
         private void OnEquippedSlotIndexChanged(int oldVal, int newVal)
         {
+            bool matchesPrediction = predictedEquippedSlotIndex.HasValue && predictedEquippedSlotIndex.Value == newVal;
+            predictedEquippedSlotIndex = null;
             equippedSlotIndex = newVal;
-            RefreshHandVisual();
-            OnEquippedChanged?.Invoke(newVal);
+            if (!matchesPrediction)
+            {
+                RefreshHandVisual();
+                OnEquippedChanged?.Invoke(newVal);
+            }
         }
 
         private void OnSlotsListChanged(SyncList<ItemType>.Operation op, int itemIndex, ItemType oldItem, ItemType newItem)
