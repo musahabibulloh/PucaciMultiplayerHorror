@@ -135,10 +135,23 @@ namespace Pucaci.UI
             if (matchTimerText == null) return;
 
             var mgr = SesajenManager.Instance;
-            if (mgr == null || !mgr.IsMatchTimerRunning)
+            if (mgr == null)
             {
                 matchTimerText.text = "";
                 return;
+            }
+            if (!mgr.IsMatchTimerRunning)
+            {
+                if (Pucaci.Network.PucaciNetworkManager.singleton != null &&
+                    Pucaci.Network.PucaciNetworkManager.singleton.IsMatchStarted)
+                {
+                    mgr.SyncMatchStartFromNetwork(Mirror.NetworkTime.time);
+                }
+                else
+                {
+                    matchTimerText.text = "";
+                    return;
+                }
             }
 
             float rem = mgr.RemainingMatchSeconds;

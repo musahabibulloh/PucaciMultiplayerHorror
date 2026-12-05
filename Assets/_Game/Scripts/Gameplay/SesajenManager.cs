@@ -52,6 +52,7 @@ namespace Pucaci.Gameplay
         public bool IsTimeoutVictory => isTimeoutVictory;
         public float MatchDurationSeconds => matchDurationSeconds;
         public float GhostUnlockDelaySeconds => ghostUnlockDelaySeconds;
+        public double MatchStartClockTime => matchStartClockTime;
         public bool IsMatchTimerRunning => matchStartClockTime >= 0d && !IsGameOver;
         public float RemainingMatchSeconds => matchStartClockTime < 0d
             ? matchDurationSeconds
@@ -146,6 +147,15 @@ namespace Pucaci.Gameplay
             if (matchStartClockTime < 0d && (NetworkServer.active || !NetworkClient.active))
             {
                 matchStartClockTime = GetCurrentClockTime();
+            }
+        }
+
+        public void SyncMatchStartFromNetwork(double startClockTime)
+        {
+            rolesAssigned = true;
+            if (matchStartClockTime < 0d)
+            {
+                matchStartClockTime = startClockTime >= 0d ? startClockTime : GetCurrentClockTime();
             }
         }
 

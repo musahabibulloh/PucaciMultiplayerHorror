@@ -22,6 +22,13 @@ namespace Pucaci.Inventory
     {
         [Header("Inventory State (Synced)")]
         public readonly SyncList<ItemType> slots = new SyncList<ItemType>();
+        private readonly List<ItemType> clientOverrideSlots = new List<ItemType>();
+        private bool useClientOverrideSlots = false;
+
+        private IList<ItemType> ActiveSlots =>
+            (NetworkClient.active && !NetworkServer.active && useClientOverrideSlots)
+                ? (IList<ItemType>)clientOverrideSlots
+                : slots;
 
         [SyncVar(hook = nameof(OnEquippedSlotIndexChanged))]
         private int equippedSlotIndex = -1;
@@ -62,12 +69,13 @@ namespace Pucaci.Inventory
         {
             get
             {
+                var currentSlots = ActiveSlots;
                 int idx = EquippedSlotIndex;
-                return (idx >= 0 && idx < slots.Count) ? slots[idx] : ItemType.None;
+                return (idx >= 0 && idx < currentSlots.Count) ? currentSlots[idx] : ItemType.None;
             }
         }
         private int? predictedEquippedSlotIndex;
-        public int SlotCount => slots.Count;
+        public int SlotCount => ActiveSlots.Count;
         public GameObject CurrentHandItemInstance => currentHandItemInstance;
         public Transform RightHandBone => rightHandBone;
 
@@ -89,18 +97,20 @@ namespace Pucaci.Inventory
             }
         }
 
-        public bool IsFull => slots.Count >= MaxSlots;
+        public bool IsFull => ActiveSlots.Count >= MaxSlots;
 
         public bool IsItemEquipped(ItemType type)
         {
-            return (equippedSlotIndex >= 0 && equippedSlotIndex < slots.Count && slots[equippedSlotIndex] == type);
+            var currentSlots = ActiveSlots;
+            return (equippedSlotIndex >= 0 && equippedSlotIndex < currentSlots.Count && currentSlots[equippedSlotIndex] == type);
         }
 
         public ItemType GetItemAtSlot(int index)
         {
-            if (index >= 0 && index < slots.Count)
+            var currentSlots = ActiveSlots;
+            if (index >= 0 && index < currentSlots.Count)
             {
-                return slots[index];
+                return currentSlots[index];
             }
             return ItemType.None;
         }
@@ -204,6 +214,7 @@ namespace Pucaci.Inventory
         public override void OnStartServer()
         {
             base.OnStartServer();
+            slots.Callback -= OnSlotsListChanged;
             slots.Callback += OnSlotsListChanged;
             EnsureStarterItems();
         }
@@ -211,10 +222,20 @@ namespace Pucaci.Inventory
         public override void OnStartClient()
         {
             base.OnStartClient();
+            slots.Callback -= OnSlotsListChanged;
             slots.Callback += OnSlotsListChanged;
             FindRightHandBone();
             RefreshHandVisual();
             OnInventoryChanged?.Invoke();
+        }
+
+        public override void OnStartLocalPlayer()
+        {
+            base.OnStartLocalPlayer();
+            if (NetworkClient.active && !NetworkServer.active)
+            {
+                CmdRequestInventorySync();
+            }
         }
 
         private void Start()
@@ -240,9 +261,10 @@ namespace Pucaci.Inventory
 
         public bool HasItem(ItemType type)
         {
-            for (int i = 0; i < slots.Count; i++)
+            var currentSlots = ActiveSlots;
+            for (int i = 0; i < currentSlots.Count; i++)
             {
-                if (slots[i] == type) return true;
+                if (currentSlots[i] == type) return true;
             }
             return false;
         }
@@ -275,6 +297,7 @@ namespace Pucaci.Inventory
 
             if (NetworkServer.active)
             {
+                SendInventorySnapshotToOwner();
                 Pucaci.Network.PucaciNetworkManager.singleton?.ServerDropKerisAt(transform.position);
             }
             else if (!NetworkClient.active)
@@ -493,7 +516,8 @@ namespace Pucaci.Inventory
             }
 
             // Kasus 1: Slot Kosong
-            if (slotIndex >= slots.Count || slots[slotIndex] == ItemType.None)
+            var currentSlots = ActiveSlots;
+            if (slotIndex >= currentSlots.Count || currentSlots[slotIndex] == ItemType.None)
             {
                 PlayFeedbackSound(false);
                 ShowToast($"Slot [{slotIndex + 1}] Kosong!");
@@ -522,9 +546,11 @@ namespace Pucaci.Inventory
         private void HandleUseInput()
         {
             if (IsOwnerDead() || IsInGhostForm()) return;
-            if (equippedSlotIndex < 0 || equippedSlotIndex >= slots.Count) return;
+            var currentSlots = ActiveSlots;
+            int activeIdx = EquippedSlotIndex;
+            if (activeIdx < 0 || activeIdx >= currentSlots.Count) return;
 
-            ItemType current = slots[equippedSlotIndex];
+            ItemType current = currentSlots[activeIdx];
             if (current == ItemType.None) return;
 
             // Jangan gunakan item jika kursor sedang bebas untuk klik UI atau menu terbuka
@@ -609,8 +635,17 @@ namespace Pucaci.Inventory
 
         public void PlayKerisSlashVfx(int comboIndex)
         {
+            if (activeKerisVfx == null && EquippedItem == ItemType.Keris)
+            {
+                FindRightHandBone();
+                RefreshHandVisual();
+            }
             if (activeKerisVfx != null)
             {
+                if (!activeKerisVfx.gameObject.activeSelf)
+                {
+                    activeKerisVfx.gameObject.SetActive(true);
+                }
                 activeKerisVfx.Play(comboIndex);
             }
         }
@@ -766,24 +801,33 @@ namespace Pucaci.Inventory
         }
 
         [Command]
+        public void CmdRequestInventorySync()
+        {
+            EnsureStarterItems();
+            SendInventorySnapshotToOwner();
+        }
+
+        [Command]
         public void CmdPickupManagedKeris(int kerisId)
         {
             if (IsOwnerDead() || IsInGhostForm()) return;
             if (HasItem(ItemType.Keris))
             {
-                RpcShowToast("Kamu sudah membawa Keris!");
+                SendInventorySnapshotToOwner();
+                TargetShowToast(connectionToClient, "Kamu sudah membawa Keris!");
                 return;
             }
             if (slots.Count >= MaxSlots)
             {
-                RpcShowToast($"Inventory Penuh! (Maks {MaxSlots} Slot)");
+                SendInventorySnapshotToOwner();
+                TargetShowToast(connectionToClient, $"Inventory Penuh! (Maks {MaxSlots} Slot)");
                 return;
             }
 
             var netMgr = Pucaci.Network.PucaciNetworkManager.singleton;
             if (netMgr == null || !netMgr.TryServerClaimKeris(kerisId, transform.position))
             {
-                RpcShowToast("Gagal mengambil Keris (terlalu jauh atau sudah diambil).");
+                TargetShowToast(connectionToClient, "Gagal mengambil Keris (terlalu jauh atau sudah diambil).");
                 return;
             }
 
@@ -792,8 +836,16 @@ namespace Pucaci.Inventory
             {
                 equippedSlotIndex = slots.Count - 1;
             }
+            SendInventorySnapshotToOwner();
+            RpcRemoveManagedKerisVisual(kerisId);
             RpcPlayPickupSFX();
-            RpcShowToast($"Mengambil Keris (Slot {slots.Count})");
+            TargetShowToast(connectionToClient, $"Mengambil Keris (Slot {slots.Count})");
+        }
+
+        [ClientRpc(channel = Channels.Reliable)]
+        private void RpcRemoveManagedKerisVisual(int kerisId)
+        {
+            Pucaci.Network.PucaciNetworkManager.singleton?.ClientRemoveManagedKerisVisual(kerisId);
         }
 
         [Command]
@@ -806,13 +858,21 @@ namespace Pucaci.Inventory
 
             if (Vector3.Distance(transform.position, pickupIdentity.transform.position) > 5.0f) return;
 
-            if (slots.Count >= MaxSlots)
+            ItemType type = pickup.ItemType;
+            if (type == ItemType.Keris && HasItem(ItemType.Keris))
             {
-                RpcShowToast($"Inventory Penuh! (Maks {MaxSlots} Slot)");
+                SendInventorySnapshotToOwner();
+                TargetShowToast(connectionToClient, "Kamu sudah membawa Keris!");
                 return;
             }
 
-            ItemType type = pickup.ItemType;
+            if (slots.Count >= MaxSlots)
+            {
+                SendInventorySnapshotToOwner();
+                TargetShowToast(connectionToClient, $"Inventory Penuh! (Maks {MaxSlots} Slot)");
+                return;
+            }
+
             slots.Add(type);
 
             if (equippedSlotIndex == -1)
@@ -820,8 +880,9 @@ namespace Pucaci.Inventory
                 equippedSlotIndex = slots.Count - 1;
             }
 
+            SendInventorySnapshotToOwner();
             RpcPlayPickupSFX();
-            RpcShowToast($"Mengambil {ItemConfig.GetItemDisplayName(type)} (Slot {slots.Count})");
+            TargetShowToast(connectionToClient, $"Mengambil {ItemConfig.GetItemDisplayName(type)} (Slot {slots.Count})");
 
             NetworkServer.Destroy(pickupIdentity.gameObject);
         }
@@ -834,8 +895,11 @@ namespace Pucaci.Inventory
 
             var config = ItemConfig.GetDefaultConfig(type);
 
-            // Broadcast animasi ke seluruh client
-            RpcBroadcastItemAnimation(type);
+            // Broadcast animasi ke seluruh client (Keris ditangani langsung oleh CmdTriggerKerisCombo agar tidak bentrok)
+            if (type != ItemType.Keris)
+            {
+                RpcBroadcastItemAnimation(type);
+            }
 
             switch (type)
             {
@@ -1056,6 +1120,55 @@ namespace Pucaci.Inventory
             ShowToast(msg);
         }
 
+        [TargetRpc]
+        private void TargetShowToast(NetworkConnectionToClient target, string msg)
+        {
+            OnFeedbackMessage?.Invoke(msg);
+        }
+
+        private void SendInventorySnapshotToOwner()
+        {
+            if (!NetworkServer.active || connectionToClient == null) return;
+            var arr = new ItemType[slots.Count];
+            for (int i = 0; i < slots.Count; i++) arr[i] = slots[i];
+            TargetSyncInventorySnapshot(connectionToClient, arr, equippedSlotIndex);
+        }
+
+        [TargetRpc]
+        private void TargetSyncInventorySnapshot(NetworkConnectionToClient target, ItemType[] serverSlots, int serverEquipped)
+        {
+            if (NetworkServer.active) return;
+
+            bool differs = (serverSlots == null) || (serverSlots.Length != slots.Count);
+            if (!differs)
+            {
+                for (int i = 0; i < serverSlots.Length; i++)
+                {
+                    if (serverSlots[i] != slots[i])
+                    {
+                        differs = true;
+                        break;
+                    }
+                }
+            }
+
+            clientOverrideSlots.Clear();
+            if (serverSlots != null)
+            {
+                clientOverrideSlots.AddRange(serverSlots);
+            }
+            useClientOverrideSlots = differs;
+
+            if (differs || equippedSlotIndex != serverEquipped)
+            {
+                predictedEquippedSlotIndex = null;
+                equippedSlotIndex = serverEquipped;
+                RefreshHandVisual();
+                OnInventoryChanged?.Invoke();
+                OnEquippedChanged?.Invoke(serverEquipped);
+            }
+        }
+
         private void PlayFeedbackSound(bool success)
         {
             if (audioSource == null) return;
@@ -1081,6 +1194,7 @@ namespace Pucaci.Inventory
 
         private void OnSlotsListChanged(SyncList<ItemType>.Operation op, int itemIndex, ItemType oldItem, ItemType newItem)
         {
+            useClientOverrideSlots = false;
             RefreshHandVisual();
             OnInventoryChanged?.Invoke();
         }

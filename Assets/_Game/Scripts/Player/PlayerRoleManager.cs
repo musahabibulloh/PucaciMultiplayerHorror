@@ -77,6 +77,7 @@ namespace Pucaci.Player
 
         private void Awake()
         {
+            syncInterval = 0f;
             modelManager = GetComponent<CharacterModelManager>();
             chokeMechanic = GetComponent<KuntilanakChokeMechanic>();
 
@@ -231,20 +232,33 @@ namespace Pucaci.Player
             }
 
             transformCooldownTimer = transformCooldown;
-            humanDisguiseIndex = targetHumanIndex;
-            currentForm = ImpostorForm.Human;
-
-            ApplyCurrentVisuals(true);
-            OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
-            OnFormChangedEvent?.Invoke(currentForm);
 
             if (NetworkServer.active)
             {
-                // SyncVar otomatis sinkron ke clients
+                humanDisguiseIndex = targetHumanIndex;
+                currentForm = ImpostorForm.Human;
+                ApplyCurrentVisuals(true);
+                OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
+                OnFormChangedEvent?.Invoke(currentForm);
+                if (netIdentity != null && netIdentity.netId != 0)
+                {
+                    RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+                }
             }
             else if (NetworkClient.active)
             {
+                ApplyVisualState(ImpostorForm.Human, targetHumanIndex, true);
+                OnDisguiseChangedEvent?.Invoke((CharacterType)targetHumanIndex);
+                OnFormChangedEvent?.Invoke(ImpostorForm.Human);
                 CmdRequestMimic(targetHumanIndex);
+            }
+            else
+            {
+                humanDisguiseIndex = targetHumanIndex;
+                currentForm = ImpostorForm.Human;
+                ApplyCurrentVisuals(true);
+                OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
+                OnFormChangedEvent?.Invoke(currentForm);
             }
         }
 
@@ -288,6 +302,10 @@ namespace Pucaci.Player
             ApplyCurrentVisuals(false);
             OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
             OnFormChangedEvent?.Invoke(currentForm);
+            if (NetworkServer.active && netIdentity != null && netIdentity.netId != 0)
+            {
+                RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+            }
         }
 
         public void TransformToKuntilanak()
@@ -301,18 +319,28 @@ namespace Pucaci.Player
             }
 
             transformCooldownTimer = transformCooldown;
-            currentForm = ImpostorForm.Kuntilanak;
-
-            ApplyCurrentVisuals(true);
-            OnFormChangedEvent?.Invoke(currentForm);
 
             if (NetworkServer.active)
             {
-                // SyncVar
+                currentForm = ImpostorForm.Kuntilanak;
+                ApplyCurrentVisuals(true);
+                OnFormChangedEvent?.Invoke(currentForm);
+                if (netIdentity != null && netIdentity.netId != 0)
+                {
+                    RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+                }
             }
             else if (NetworkClient.active)
             {
+                ApplyVisualState(ImpostorForm.Kuntilanak, humanDisguiseIndex, true);
+                OnFormChangedEvent?.Invoke(ImpostorForm.Kuntilanak);
                 CmdRequestKuntilanak();
+            }
+            else
+            {
+                currentForm = ImpostorForm.Kuntilanak;
+                ApplyCurrentVisuals(true);
+                OnFormChangedEvent?.Invoke(currentForm);
             }
         }
 
@@ -324,15 +352,48 @@ namespace Pucaci.Player
             ApplyCurrentVisuals(true);
             OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
             OnFormChangedEvent?.Invoke(currentForm);
+            RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
         }
 
         [Command]
         private void CmdRequestKuntilanak()
         {
-            if (IsGhostFormLocked) return;
+            // Beri toleransi 1.5 detik untuk perbedaan jam jaringan antara client dan server
+            if (Pucaci.Gameplay.SesajenManager.Instance != null &&
+                Pucaci.Gameplay.SesajenManager.Instance.GhostUnlockRemainingSeconds > 1.5f)
+            {
+                if (connectionToClient != null)
+                {
+                    TargetRevertFormAndDisguise(connectionToClient, currentForm, humanDisguiseIndex);
+                }
+                return;
+            }
             currentForm = ImpostorForm.Kuntilanak;
             ApplyCurrentVisuals(true);
             OnFormChangedEvent?.Invoke(currentForm);
+            RpcBroadcastFormAndDisguise(currentForm, humanDisguiseIndex);
+        }
+
+        [ClientRpc(channel = Channels.Reliable)]
+        private void RpcBroadcastFormAndDisguise(ImpostorForm form, int disguiseIdx)
+        {
+            if (NetworkServer.active) return;
+            humanDisguiseIndex = disguiseIdx;
+            currentForm = form;
+            ApplyVisualState(form, disguiseIdx, !isLocalPlayer);
+            OnDisguiseChangedEvent?.Invoke((CharacterType)disguiseIdx);
+            OnFormChangedEvent?.Invoke(form);
+        }
+
+        [TargetRpc]
+        private void TargetRevertFormAndDisguise(NetworkConnectionToClient target, ImpostorForm form, int disguiseIdx)
+        {
+            if (NetworkServer.active) return;
+            humanDisguiseIndex = disguiseIdx;
+            currentForm = form;
+            ApplyVisualState(form, disguiseIdx, false);
+            OnDisguiseChangedEvent?.Invoke((CharacterType)disguiseIdx);
+            OnFormChangedEvent?.Invoke(form);
         }
 
         /// <summary>
@@ -419,32 +480,41 @@ namespace Pucaci.Player
 
         public void ApplyCurrentVisuals(bool playEffects)
         {
+            ApplyVisualState(currentForm, humanDisguiseIndex, playEffects);
+        }
+
+        private void ApplyVisualState(ImpostorForm form, int disguiseIdx, bool playEffects)
+        {
             if (modelManager == null) modelManager = GetComponent<CharacterModelManager>();
             if (modelManager == null) return;
 
-            int targetIndex = humanDisguiseIndex;
+            int targetIndex = disguiseIdx;
             bool isKunti = false;
 
             if (currentRole == PlayerRole.Survivor)
             {
-                targetIndex = humanDisguiseIndex;
+                targetIndex = disguiseIdx;
                 isKunti = false;
             }
             else
             {
-                if (currentForm == ImpostorForm.Kuntilanak)
+                if (form == ImpostorForm.Kuntilanak)
                 {
                     targetIndex = 2; // Kuntilanak
                     isKunti = true;
                 }
                 else
                 {
-                    targetIndex = humanDisguiseIndex;
+                    targetIndex = disguiseIdx;
                     isKunti = false;
                 }
             }
 
             modelManager.ApplyCharacter(targetIndex);
+            if (isKunti && TryGetComponent<KuntilanakGhostVanish>(out var ghostVanish))
+            {
+                ghostVanish.ApplyGhostVisibility(ghostVanish.IsGhostForm);
+            }
             if (netIdentity != null && netIdentity.isServer)
             {
                 modelManager.SetServerCharacter(targetIndex);

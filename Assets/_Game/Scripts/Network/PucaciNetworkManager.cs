@@ -41,6 +41,7 @@ namespace Pucaci.Network
 
     public struct MatchStartedMessage : NetworkMessage
     {
+        public double matchStartNetworkTime;
     }
 
     public struct MatchEndedMessage : NetworkMessage
@@ -131,10 +132,12 @@ namespace Pucaci.Network
 
         public override void Awake()
         {
+            sendRate = 30;
+            snapshotSettings.bufferTimeMultiplier = 2.0;
+            snapshotSettings.dynamicAdjustment = false;
             base.Awake();
             dontDestroyOnLoad = true;
             runInBackground = true;
-            sendRate = 60;
             maxConnections = 4;
             playerSpawnMethod = PlayerSpawnMethod.RoundRobin;
             autoCreatePlayer = false;
@@ -220,16 +223,28 @@ namespace Pucaci.Network
             {
                 BroadcastLobbyState();
             }
-            else if (activeScene == "Gameplay" && matchStarted)
+            else if (activeScene == "Gameplay")
             {
-                BroadcastAllPlayerRolesToClient(conn);
-                if (activeKerisPickups.Count > 0)
+                if (conn.identity == null)
                 {
-                    conn.Send(new KerisPickupsStateMessage { entries = activeKerisPickups.ToArray() });
+                    SpawnGameplayPlayerForConnection(conn);
                 }
-                if (activeJamuPickups.Count > 0)
+
+                if (matchStarted)
                 {
-                    conn.Send(new JamuPickupsStateMessage { entries = activeJamuPickups.ToArray() });
+                    BroadcastAllPlayerRolesToClient(conn);
+                    if (activeKerisPickups.Count > 0)
+                    {
+                        conn.Send(new KerisPickupsStateMessage { entries = activeKerisPickups.ToArray() });
+                    }
+                    if (activeJamuPickups.Count > 0)
+                    {
+                        conn.Send(new JamuPickupsStateMessage { entries = activeJamuPickups.ToArray() });
+                    }
+                    double startNetTime = Pucaci.Gameplay.SesajenManager.Instance != null && Pucaci.Gameplay.SesajenManager.Instance.MatchStartClockTime >= 0d
+                        ? Pucaci.Gameplay.SesajenManager.Instance.MatchStartClockTime
+                        : NetworkTime.time;
+                    conn.Send(new MatchStartedMessage { matchStartNetworkTime = startNetTime });
                 }
             }
         }
@@ -326,7 +341,10 @@ namespace Pucaci.Network
                 connectedPlayers.Clear();
                 foreach (var conn in NetworkServer.connections.Values)
                 {
-                    SpawnGameplayPlayerForConnection(conn);
+                    if (conn != null && conn.isReady)
+                    {
+                        SpawnGameplayPlayerForConnection(conn);
+                    }
                 }
                 StartCoroutine(StartMatchFromLobbyRoutine());
             }
@@ -404,12 +422,21 @@ namespace Pucaci.Network
         {
             int expectedPlayers = GetExpectedGameplayPlayerCount();
             float waited = 0f;
-            while (waited < 6.0f)
+            while (waited < 12.0f)
             {
                 bool allConnectionsReady = NetworkServer.connections.Count > 0;
                 foreach (var conn in NetworkServer.connections.Values)
                 {
-                    if (conn == null || !conn.isReady || conn.identity == null)
+                    if (conn == null || !conn.isReady)
+                    {
+                        allConnectionsReady = false;
+                        break;
+                    }
+                    if (conn.identity == null)
+                    {
+                        SpawnGameplayPlayerForConnection(conn);
+                    }
+                    if (conn.identity == null)
                     {
                         allConnectionsReady = false;
                         break;
@@ -425,7 +452,7 @@ namespace Pucaci.Network
                 waited += 0.1f;
             }
 
-            yield return new WaitForSeconds(0.25f);
+            yield return new WaitForSeconds(0.3f);
             StartMatchWithRoles();
         }
         #endregion
@@ -597,6 +624,10 @@ namespace Pucaci.Network
             NetworkClient.RegisterHandler<MatchStartedMessage>(msg =>
             {
                 matchStarted = true;
+                if (Pucaci.Gameplay.SesajenManager.Instance != null)
+                {
+                    Pucaci.Gameplay.SesajenManager.Instance.SyncMatchStartFromNetwork(msg.matchStartNetworkTime);
+                }
                 OnMatchStartedEvent?.Invoke();
                 var allSetups = FindObjectsOfType<PlayerNetworkSetup>();
                 foreach (var setup in allSetups)
@@ -629,6 +660,15 @@ namespace Pucaci.Network
                     rm.ApplyRoleFromNetwork((PlayerRole)msg.roleInt, msg.disguiseIndex);
                 }
             });
+        }
+
+        public override void OnClientSceneChanged()
+        {
+            if (!NetworkClient.ready)
+            {
+                NetworkClient.Ready();
+            }
+            base.OnClientSceneChanged();
         }
 
         public override void OnClientConnect()
@@ -845,7 +885,10 @@ namespace Pucaci.Network
             OnMatchStartedEvent?.Invoke();
             if (NetworkServer.active)
             {
-                NetworkServer.SendToAll(new MatchStartedMessage());
+                double startNetTime = SesajenManager.Instance != null && SesajenManager.Instance.MatchStartClockTime >= 0d
+                    ? SesajenManager.Instance.MatchStartClockTime
+                    : NetworkTime.time;
+                NetworkServer.SendToAll(new MatchStartedMessage { matchStartNetworkTime = startNetTime });
                 BroadcastAllPlayerRoles();
                 StartCoroutine(DelayedRoleResyncRoutine());
                 SpawnInitialKerisPickupsOnMap();
@@ -1383,6 +1426,28 @@ namespace Pucaci.Network
             for (int i = 0; i < toRemove.Count; i++)
             {
                 spawnedKerisVisuals.Remove(toRemove[i]);
+            }
+
+            // Hapus keris statis/liar di scene yang tidak terdaftar di spawnedKerisVisuals
+            var allScenePickups = FindObjectsOfType<Pucaci.Inventory.WorldItemPickup>();
+            for (int i = 0; i < allScenePickups.Length; i++)
+            {
+                var p = allScenePickups[i];
+                if (p == null || p.ItemType != Pucaci.Inventory.ItemType.Keris) continue;
+                if (p.ManagedKerisId < 0 || !validIds.Contains(p.ManagedKerisId) ||
+                    !spawnedKerisVisuals.TryGetValue(p.ManagedKerisId, out var tracked) || tracked != p)
+                {
+                    Destroy(p.gameObject);
+                }
+            }
+        }
+
+        public void ClientRemoveManagedKerisVisual(int kerisId)
+        {
+            if (spawnedKerisVisuals.TryGetValue(kerisId, out var existing))
+            {
+                if (existing != null) Destroy(existing.gameObject);
+                spawnedKerisVisuals.Remove(kerisId);
             }
         }
         #endregion

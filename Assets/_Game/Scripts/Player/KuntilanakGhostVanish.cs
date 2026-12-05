@@ -74,6 +74,8 @@ namespace Pucaci.Player
         private Material[][] originalSharedMaterials;
         private float currentGhostBlend = 0.0f;
         private bool isKuntilanakActive = false;
+        private bool localAppliedGhostVisual = false;
+        private float pendingPredictionTimer = 0f;
 
         private static readonly int GhostBlendProp = Shader.PropertyToID("_GhostBlend");
         private static readonly int GhostColorProp = Shader.PropertyToID("_GhostColor");
@@ -88,6 +90,7 @@ namespace Pucaci.Player
 
         private void Awake()
         {
+            syncInterval = 0f;
             pcc = GetComponent<PlayerCharacterController>();
             SetupAudio();
         }
@@ -243,6 +246,23 @@ namespace Pucaci.Player
             // Update interpolasi material setiap frame untuk semua pemain
             UpdateMaterialFade();
 
+            if (pendingPredictionTimer > 0f)
+            {
+                pendingPredictionTimer -= Time.deltaTime;
+            }
+
+            // Self-heal: jika state jaringan sudah kembali padat (isGhostForm == false)
+            // tetapi visual putih/arwah lokal masih menempel, paksa pulihkan segera
+            if (!isGhostForm && localAppliedGhostVisual && pendingPredictionTimer <= 0f)
+            {
+                ApplyGhostVisibility(false);
+                if (pcc != null)
+                {
+                    pcc.SetGhostSpeedBoost(false);
+                    pcc.SetGhostPhasing(false);
+                }
+            }
+
             // Hitung mundur durasi mode hilang jika sedang aktif (hanya bertahan selama 6 detik)
             if (isGhostForm)
             {
@@ -309,7 +329,7 @@ namespace Pucaci.Player
 
         public void SetGhostForm(bool state)
         {
-            if (isGhostForm == state) return;
+            if (isGhostForm == state && localAppliedGhostVisual == state) return;
 
             // Jika hendak mengaktifkan wujud gaib, cek cooldown
             if (state && IsOnCooldown)
@@ -337,10 +357,15 @@ namespace Pucaci.Player
             {
                 isGhostForm = state;
                 OnGhostVanishStateChanged(!state, state);
+                if (netIdentity != null && netIdentity.netId != 0)
+                {
+                    RpcBroadcastGhostVanish(state);
+                }
             }
             else
             {
                 // Putar audio dan ubah visibilitas di client seketika untuk respon horror instan tanpa jeda latency
+                pendingPredictionTimer = state ? 0.6f : 0f;
                 PlaySpectralAudio(state);
                 ApplyGhostVisibility(state);
                 CmdSetGhostForm(state);
@@ -355,8 +380,12 @@ namespace Pucaci.Player
         [Command]
         private void CmdSetGhostForm(bool state)
         {
-            if (state && ghostCooldownTimer > 0.01f)
+            if (state && ghostCooldownTimer > 0.6f)
             {
+                if (connectionToClient != null)
+                {
+                    TargetSyncGhostFormState(connectionToClient, isGhostForm, ghostCooldownTimer);
+                }
                 return;
             }
 
@@ -375,10 +404,45 @@ namespace Pucaci.Player
             {
                 OnGhostVanishStateChanged(!state, state);
             }
+            if (isServer && netIdentity != null && netIdentity.netId != 0)
+            {
+                RpcBroadcastGhostVanish(state);
+            }
+        }
+
+        [ClientRpc(channel = Channels.Reliable)]
+        private void RpcBroadcastGhostVanish(bool state)
+        {
+            if (NetworkServer.active) return;
+            pendingPredictionTimer = 0f;
+            bool wasState = isGhostForm;
+            isGhostForm = state;
+            if (wasState != state || localAppliedGhostVisual != state)
+            {
+                OnGhostVanishStateChanged(wasState, state);
+            }
+        }
+
+        [TargetRpc]
+        private void TargetSyncGhostFormState(NetworkConnectionToClient target, bool serverGhostForm, float serverCooldown)
+        {
+            pendingPredictionTimer = 0f;
+            ghostCooldownTimer = Mathf.Max(ghostCooldownTimer, serverCooldown);
+            if (!serverGhostForm)
+            {
+                ghostDurationTimer = 0f;
+            }
+            ApplyGhostVisibility(serverGhostForm);
+            if (pcc != null)
+            {
+                pcc.SetGhostSpeedBoost(serverGhostForm);
+                pcc.SetGhostPhasing(serverGhostForm);
+            }
         }
 
         private void OnGhostVanishStateChanged(bool oldState, bool newState)
         {
+            pendingPredictionTimer = 0f;
             PlaySpectralAudio(newState);
 
             if (newState)
@@ -411,8 +475,18 @@ namespace Pucaci.Player
         /// </summary>
         public void ApplyGhostVisibility(bool isGhost)
         {
+            localAppliedGhostVisual = isGhost;
             EnsureGhostMaterial();
             bool isLocal = CheckIsLocalPlayer();
+
+            if (kuntiRenderers == null || kuntiRenderers.Length == 0)
+            {
+                var kuntiChild = transform.Find("Model_Kuntilanak");
+                if (kuntiChild != null)
+                {
+                    SetKuntilanakActive(true, kuntiChild);
+                }
+            }
 
             if (kuntiRenderers != null && kuntiRenderers.Length > 0)
             {

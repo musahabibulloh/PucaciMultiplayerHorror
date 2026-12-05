@@ -245,7 +245,7 @@ namespace Pucaci.Player
 
             AutoResolveModels();
 
-            int activeIdx = characterIndex >= 0 ? characterIndex : localCharacterIndex;
+            int activeIdx = clamped;
             bool isLaras = (activeIdx == 0);
             bool isMamat = (activeIdx == 1);
             bool isKunti = (activeIdx == 2);

@@ -75,6 +75,7 @@ namespace Pucaci.Network
             }
 
             var settings = new NetworkSettings();
+            settings.WithNetworkConfigParameters(receiveQueueCapacity: 256, sendQueueCapacity: 256);
             settings.WithRelayParameters(ref relayServerData);
 
             serverDriver = NetworkDriver.Create(settings);
@@ -187,7 +188,8 @@ namespace Pucaci.Network
             if (!idToConn.TryGetValue(connectionId, out var conn) || !conn.IsCreated) return;
 
             var pipeline = (channelId == Channels.Unreliable) ? serverUnreliablePipeline : serverReliablePipeline;
-            if (serverDriver.BeginSend(pipeline, conn, out DataStreamWriter writer) == 0)
+            int status = serverDriver.BeginSend(pipeline, conn, out DataStreamWriter writer);
+            if (status == 0)
             {
                 using (var tmp = new NativeArray<byte>(segment.Count, Allocator.Temp))
                 {
@@ -197,6 +199,10 @@ namespace Pucaci.Network
                 serverDriver.EndSend(writer);
                 serverPendingFlush = true;
                 OnServerDataSent?.Invoke(connectionId, segment, channelId);
+            }
+            else
+            {
+                Debug.LogWarning($"[RelayUtpTransport] ServerSend BeginSend gagal status={status} ch={channelId} len={segment.Count}");
             }
         }
 
@@ -245,6 +251,7 @@ namespace Pucaci.Network
             }
 
             var settings = new NetworkSettings();
+            settings.WithNetworkConfigParameters(receiveQueueCapacity: 256, sendQueueCapacity: 256);
             settings.WithRelayParameters(ref relayServerData);
 
             clientDriver = NetworkDriver.Create(settings);
@@ -318,7 +325,8 @@ namespace Pucaci.Network
             if (!clientCreated || !clientConnected || !clientDriver.IsCreated || !clientConnection.IsCreated) return;
 
             var pipeline = (channelId == Channels.Unreliable) ? clientUnreliablePipeline : clientReliablePipeline;
-            if (clientDriver.BeginSend(pipeline, clientConnection, out DataStreamWriter writer) == 0)
+            int status = clientDriver.BeginSend(pipeline, clientConnection, out DataStreamWriter writer);
+            if (status == 0)
             {
                 using (var tmp = new NativeArray<byte>(segment.Count, Allocator.Temp))
                 {
@@ -328,6 +336,10 @@ namespace Pucaci.Network
                 clientDriver.EndSend(writer);
                 clientPendingFlush = true;
                 OnClientDataSent?.Invoke(segment, channelId);
+            }
+            else
+            {
+                Debug.LogWarning($"[RelayUtpTransport] ClientSend BeginSend gagal status={status} ch={channelId} len={segment.Count}");
             }
         }
 

@@ -303,6 +303,27 @@ namespace Pucaci.Player
             return false;
         }
 
+        public static bool IsFenceOrTreeCollider(Collider col)
+        {
+            if (col == null) return false;
+            if (IsGroundCollider(col) || IsHouseCollider(col)) return false;
+
+            Transform cur = col.transform;
+            for (int i = 0; i < 4 && cur != null; i++)
+            {
+                string n = cur.name.ToLowerInvariant();
+                if (n.Contains("pagar") || n.Contains("fence") || n.Contains("pohon") ||
+                    n.Contains("tree") || n.Contains("bambu") || n.Contains("forestpohon") ||
+                    n.Contains("akar") || n.Contains("root") || n.Contains("trunk") ||
+                    n.Contains("batang") || n.Contains("ranting") || n.Contains("daun"))
+                {
+                    return true;
+                }
+                cur = cur.parent;
+            }
+            return false;
+        }
+
         private void OnControllerColliderHit(ControllerColliderHit hit)
         {
             if (isGhostPhasing && hit.collider != null && !IsGroundCollider(hit.collider) && !IsHouseCollider(hit.collider) && !IsInvisibleBoundaryCollider(hit.collider))
@@ -451,9 +472,11 @@ namespace Pucaci.Player
         private float chokeLiftAmount;
         private float targetChokeLift = 0.55f;
         private float chokeHitStruggleTimer;
+        private Vector3 pendingFenceTreePush;
 
         public bool IsDead => isDead;
         public bool IsImmobilized => isImmobilized;
+        private Vector3 smoothedRemoteVelocity;
 
         // Status Stamina
         private float currentStamina = 100f;
@@ -547,6 +570,7 @@ namespace Pucaci.Player
             if (hipsTransform != null)
             {
                 initialHipsLocalX = Mathf.Abs(hipsTransform.localPosition.x) > 0.2f ? 0f : hipsTransform.localPosition.x;
+                initialHipsLocalY = hipsTransform.localPosition.y;
                 initialHipsLocalZ = Mathf.Abs(hipsTransform.localPosition.z) > 0.2f ? 0f : hipsTransform.localPosition.z;
             }
 
@@ -659,6 +683,7 @@ namespace Pucaci.Player
             {
                 bool isMixamo = hipsTransform.name.Contains("mixamorig");
                 initialHipsLocalX = (isMixamo && Mathf.Abs(hipsTransform.localPosition.x) > 0.2f) ? 0f : hipsTransform.localPosition.x;
+                initialHipsLocalY = hipsTransform.localPosition.y;
                 initialHipsLocalZ = (isMixamo && Mathf.Abs(hipsTransform.localPosition.z) > 0.2f) ? 0f : hipsTransform.localPosition.z;
             }
 
@@ -734,6 +759,7 @@ namespace Pucaci.Player
 
         private Transform hipsTransform;
         private float initialHipsLocalX;
+        private float initialHipsLocalY;
         private float initialHipsLocalZ;
 
         private Mesh fullBodyMesh;
@@ -847,7 +873,10 @@ namespace Pucaci.Player
             if (!isDead && hipsTransform != null)
             {
                 Vector3 current = hipsTransform.localPosition;
-                hipsTransform.localPosition = new Vector3(initialHipsLocalX, current.y, initialHipsLocalZ);
+                float safeY = (!isSliding && !isChokeLifted && !isMaintainingSesajenSit && initialHipsLocalY > 0.1f)
+                    ? Mathf.Max(current.y, initialHipsLocalY - 0.25f)
+                    : current.y;
+                hipsTransform.localPosition = new Vector3(initialHipsLocalX, safeY, initialHipsLocalZ);
             }
         }
 
@@ -879,7 +908,10 @@ namespace Pucaci.Player
             if (!isDead && hipsTransform != null)
             {
                 Vector3 current = hipsTransform.localPosition;
-                hipsTransform.localPosition = new Vector3(initialHipsLocalX, current.y, initialHipsLocalZ);
+                float safeY = (!isSliding && !isChokeLifted && !isMaintainingSesajenSit && initialHipsLocalY > 0.1f)
+                    ? Mathf.Max(current.y, initialHipsLocalY - 0.25f)
+                    : current.y;
+                hipsTransform.localPosition = new Vector3(initialHipsLocalX, safeY, initialHipsLocalZ);
             }
 
             // Saat First-Person, sembunyikan tulang leher dan kepala agar kepala/rambut/kerah tidak menghalangi kamera,
@@ -1191,6 +1223,20 @@ namespace Pucaci.Player
                 }
                 finalMove = ClampVerticalAboveTerrain(finalMove);
                 controller.Move(finalMove);
+
+                // Pengaman mutlak: jangan pernah biarkan karakter jatuh menembus ke bawah terrain
+                if (Terrain.activeTerrain != null)
+                {
+                    float terrainMinY = Terrain.activeTerrain.SampleHeight(transform.position) + Terrain.activeTerrain.transform.position.y;
+                    if (transform.position.y < terrainMinY - 0.15f)
+                    {
+                        bool wasCtrlEnabled = controller.enabled;
+                        controller.enabled = false;
+                        transform.position = new Vector3(transform.position.x, terrainMinY + 0.05f, transform.position.z);
+                        controller.enabled = wasCtrlEnabled;
+                        if (verticalVelocity < 0f) verticalVelocity = 0f;
+                    }
+                }
             }
             else
             {
@@ -1199,6 +1245,20 @@ namespace Pucaci.Player
                 Vector3 finalMove = Vector3.up * (verticalVelocity * Time.deltaTime);
                 finalMove = ClampVerticalAboveTerrain(finalMove);
                 controller.Move(finalMove);
+
+                // Pengaman mutlak: jangan pernah biarkan karakter jatuh menembus ke bawah terrain
+                if (Terrain.activeTerrain != null)
+                {
+                    float terrainMinY = Terrain.activeTerrain.SampleHeight(transform.position) + Terrain.activeTerrain.transform.position.y;
+                    if (transform.position.y < terrainMinY - 0.15f)
+                    {
+                        bool wasCtrlEnabled = controller.enabled;
+                        controller.enabled = false;
+                        transform.position = new Vector3(transform.position.x, terrainMinY + 0.05f, transform.position.z);
+                        controller.enabled = wasCtrlEnabled;
+                        if (verticalVelocity < 0f) verticalVelocity = 0f;
+                    }
+                }
             }
         }
 
@@ -1217,6 +1277,80 @@ namespace Pucaci.Player
                 hasInitialGroundY = true;
             }
             return initialGroundY;
+        }
+
+        private Vector3 BlockFenceAndTreeClimbing(Vector3 moveDelta)
+        {
+            if (isFlyingCharacter || controller == null) return moveDelta;
+
+            float terrainY = GetBaseTerrainHeight(transform.position);
+            Vector3 horiz = new Vector3(moveDelta.x, 0f, moveDelta.z);
+            float horizMag = horiz.magnitude;
+
+            // 1. Anggap pagar & batang/akar pohon sebagai dinding vertikal tak terpanjat saat berjalan maupun melompat
+            if (horizMag > 0.0001f)
+            {
+                Vector3 dir = horiz / horizMag;
+                float r = Mathf.Max(0.2f, controller.radius * 0.95f);
+                Vector3 pBottom = new Vector3(transform.position.x, terrainY + 0.14f, transform.position.z);
+                Vector3 pTop = new Vector3(transform.position.x, Mathf.Max(transform.position.y + 1.6f, terrainY + 2.6f), transform.position.z);
+
+                RaycastHit[] wallHits = Physics.CapsuleCastAll(pBottom, pTop, r, dir, horizMag + 0.08f, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < wallHits.Length; i++)
+                {
+                    var h = wallHits[i];
+                    if (h.collider == null || h.collider == controller || h.collider.transform.IsChildOf(transform)) continue;
+                    if (!IsFenceOrTreeCollider(h.collider)) continue;
+
+                    Vector3 n = new Vector3(h.normal.x, 0f, h.normal.z);
+                    if (n.sqrMagnitude > 0.001f)
+                    {
+                        n.Normalize();
+                        if (Vector3.Dot(horiz, n) < 0f)
+                        {
+                            horiz = Vector3.ProjectOnPlane(horiz, n);
+                        }
+                    }
+                    else
+                    {
+                        horiz = Vector3.zero;
+                    }
+                }
+                moveDelta.x = horiz.x;
+                moveDelta.z = horiz.z;
+            }
+
+            // 2. Jika kaki sedang berada di atas collider pagar/pohon/akar (termasuk akar rendah), batalkan lompatan dan dorong turun keluar
+            if (transform.position.y > terrainY + 0.03f)
+            {
+                Vector3 downOrigin = transform.position + Vector3.up * 0.45f;
+                RaycastHit[] downHits = Physics.SphereCastAll(downOrigin, controller.radius * 0.85f, Vector3.down, 0.95f, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < downHits.Length; i++)
+                {
+                    var h = downHits[i];
+                    if (h.collider == null || h.collider == controller || h.collider.transform.IsChildOf(transform)) continue;
+                    if (!IsFenceOrTreeCollider(h.collider)) continue;
+
+                    if (verticalVelocity > 0f) verticalVelocity = -4f;
+                    moveDelta.y = Mathf.Min(moveDelta.y, -4.5f * Time.deltaTime);
+
+                    Vector3 outDir = new Vector3(transform.position.x - h.point.x, 0f, transform.position.z - h.point.z);
+                    if (outDir.sqrMagnitude < 0.001f)
+                    {
+                        outDir = new Vector3(h.normal.x, 0f, h.normal.z);
+                    }
+                    if (outDir.sqrMagnitude < 0.001f)
+                    {
+                        outDir = -transform.forward;
+                    }
+                    outDir.Normalize();
+                    moveDelta.x += outDir.x * 4.5f * Time.deltaTime;
+                    moveDelta.z += outDir.z * 4.5f * Time.deltaTime;
+                    break;
+                }
+            }
+
+            return moveDelta;
         }
 
         private Vector3 ClampVerticalAboveTerrain(Vector3 moveDelta)
@@ -1240,11 +1374,10 @@ namespace Pucaci.Player
                 }
             }
 
-            // Cegah pemain naik ke atas collider rumah/pohon yang posisinya lebih tinggi dari tanah
-            if (!isFlyingCharacter && transform.position.y > terrainY + 1.6f && isGrounded)
+            // Cegah pemain naik ke atas collider rumah/pohon/pagar yang posisinya lebih tinggi dari tanah
+            if (!isFlyingCharacter && transform.position.y > terrainY + 1.15f && isGrounded)
             {
-                // Jika terdeteksi berdiri di atas objek tinggi (atap/pohon), dorong turun perlahan
-                moveDelta.y = Mathf.Min(moveDelta.y, -3.0f * Time.deltaTime);
+                moveDelta.y = Mathf.Min(moveDelta.y, -4.5f * Time.deltaTime);
             }
 
             return moveDelta;
@@ -1287,6 +1420,7 @@ namespace Pucaci.Player
                 }
 
                 SetSafeTrigger(JumpHash);
+                GetComponent<Pucaci.Network.PlayerNetworkSetup>()?.NotifyLocalJump();
             }
         }
 
@@ -1349,6 +1483,7 @@ namespace Pucaci.Player
             controller.center = new Vector3(originalControllerCenter.x, slideControllerHeight * 0.5f, originalControllerCenter.z);
 
             SetSafeTrigger(SlideHash);
+            GetComponent<Pucaci.Network.PlayerNetworkSetup>()?.NotifyLocalSlide(true);
         }
 
         private void StopSlide()
@@ -1356,6 +1491,7 @@ namespace Pucaci.Player
             isSliding = false;
             controller.height = originalControllerHeight;
             controller.center = originalControllerCenter;
+            GetComponent<Pucaci.Network.PlayerNetworkSetup>()?.NotifyLocalSlide(false);
         }
 
         private void HandleSpecialActions()
@@ -1553,7 +1689,46 @@ namespace Pucaci.Player
         /// Dipanggil dari PlayerNetworkSetup pada client remote untuk menyinkronkan animasi gerakan
         /// berdasarkan perubahan posisi nyata yang diterima dari NetworkTransform.
         /// </summary>
-        public void UpdateRemoteMovement(Vector3 worldDelta, float dt)
+        public void EnsureRemoteHierarchyInitialized()
+        {
+            if (animator == null) animator = GetComponentInChildren<Animator>();
+            if (modelTransform == null)
+            {
+                modelTransform = (animator != null && animator.transform != transform)
+                    ? animator.transform
+                    : transform.Find("Model");
+            }
+            if (animator != null) animator.applyRootMotion = false;
+            if (hipsTransform == null && modelTransform != null)
+            {
+                hipsTransform = modelTransform.Find("mixamorig:Hips")
+                    ?? modelTransform.Find("Armature/mixamorig:Hips")
+                    ?? ((animator != null && animator.isHuman) ? animator.GetBoneTransform(HumanBodyBones.Hips) : null);
+            }
+            if (hipsTransform != null)
+            {
+                initialHipsLocalX = Mathf.Abs(hipsTransform.localPosition.x) > 0.2f ? 0f : hipsTransform.localPosition.x;
+                initialHipsLocalY = hipsTransform.localPosition.y;
+                initialHipsLocalZ = Mathf.Abs(hipsTransform.localPosition.z) > 0.2f ? 0f : hipsTransform.localPosition.z;
+            }
+        }
+
+        public void PlayRemoteJumpAnimation()
+        {
+            if (animator == null || isDead) return;
+            SetSafeBool(IsGroundedHash, false);
+            animator.ResetTrigger(JumpHash);
+            SetSafeTrigger(JumpHash);
+        }
+
+        public void PlayRemoteSlideAnimation(bool sliding)
+        {
+            if (animator == null || isDead) return;
+            SetSafeBool(IsSlidingHash, sliding);
+            if (sliding) SetSafeTrigger(SlideHash);
+        }
+
+        public void UpdateRemoteMovement(Vector3 worldDelta, float dt, bool remoteGrounded = true, bool remoteSliding = false)
         {
             if (animator == null) return;
             if (isDead) return;
@@ -1572,17 +1747,19 @@ namespace Pucaci.Player
             }
 
             float safeDt = (dt > 0.0001f) ? dt : 0.016f;
-            Vector3 worldVelocity = worldDelta / safeDt;
-            float rawSpeed = worldVelocity.magnitude;
+            Vector3 rawVelocity = worldDelta / safeDt;
+            smoothedRemoteVelocity = Vector3.Lerp(smoothedRemoteVelocity, rawVelocity, Mathf.Clamp01(safeDt * 18f));
+            Vector3 worldVelocity = smoothedRemoteVelocity;
+            float rawSpeed = new Vector2(worldVelocity.x, worldVelocity.z).magnitude;
             Vector3 localVelocity = transform.InverseTransformDirection(worldVelocity);
 
-            bool isMoving = isFlyingCharacter ? (rawSpeed > 0.15f) : (rawSpeed > 0.2f);
+            bool isMoving = isFlyingCharacter ? (rawSpeed > 0.15f) : (rawSpeed > 0.18f);
             float normalizedSpeed = isMoving ? Mathf.Clamp01(rawSpeed / sprintSpeed) : 0f;
 
             float targetMoveX = isMoving ? Mathf.Clamp(localVelocity.x / walkSpeed, -1f, 1f) : 0f;
             float targetMoveZ = isMoving ? Mathf.Clamp(localVelocity.z / walkSpeed, -1f, 1f) : 0f;
 
-            float smoothRate = isMoving ? 12f : 8f;
+            float smoothRate = isMoving ? 14f : 10f;
             currentMoveX = Mathf.MoveTowards(currentMoveX, targetMoveX, safeDt * smoothRate);
             currentMoveZ = Mathf.MoveTowards(currentMoveZ, targetMoveZ, safeDt * smoothRate);
 
@@ -1592,8 +1769,13 @@ namespace Pucaci.Player
             SetSafeFloat(MoveXSpaceHash, currentMoveX);
             SetSafeFloat(MoveZSpaceHash, currentMoveZ);
             SetSafeBool(IsMovingHash, isMoving);
-            SetSafeBool(IsGroundedHash, true);
-            SetSafeBool(IsSlidingHash, false);
+            bool finalGrounded = isFlyingCharacter ? true : remoteGrounded;
+            if (finalGrounded)
+            {
+                animator.ResetTrigger(JumpHash);
+            }
+            SetSafeBool(IsGroundedHash, finalGrounded);
+            SetSafeBool(IsSlidingHash, isFlyingCharacter ? false : remoteSliding);
         }
 
         #region Public Action Triggers
@@ -1699,6 +1881,11 @@ namespace Pucaci.Player
             if (anim == null || !anim.gameObject.activeInHierarchy || anim.runtimeAnimatorController == null)
             {
                 return;
+            }
+
+            if (animatorParamHashes != null && animatorParamHashes.Contains(DestroySesajenHash))
+            {
+                anim.ResetTrigger(DestroySesajenHash);
             }
 
             var currentState = anim.GetCurrentAnimatorStateInfo(0);

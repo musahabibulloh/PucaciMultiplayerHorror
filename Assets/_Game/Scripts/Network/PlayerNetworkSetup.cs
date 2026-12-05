@@ -23,6 +23,111 @@ namespace Pucaci.Network
         private Vector3 lastRemotePosition;
         private bool hasRecordedRemotePos = false;
 
+        [SyncVar]
+        private bool netIsGrounded = true;
+        private bool lastSentGrounded = true;
+        private float remoteJumpAirTimer = 0f;
+        private float remoteAirborneElapsed = 0f;
+        private float remoteVerticalStillTime = 0f;
+
+        [SyncVar(hook = nameof(OnNetSlideChanged))]
+        private bool netIsSliding = false;
+
+        [SyncVar(hook = nameof(OnNetFlashlightChanged))]
+        private bool netFlashlightOn = true;
+
+        [SyncVar]
+        private float netAimPitch = 0f;
+        private float lastSentAimPitch = 0f;
+        private float nextAimPitchSendTime = 0f;
+
+        private static bool showSyncDebugOverlay = false;
+
+        public void NotifyLocalFlashlightState(bool on)
+        {
+            if (isLocalPlayer && NetworkClient.active)
+            {
+                CmdSetFlashlightState(on);
+            }
+        }
+
+        [Command]
+        private void CmdSetFlashlightState(bool on)
+        {
+            netFlashlightOn = on;
+        }
+
+        [Command(channel = Channels.Unreliable)]
+        private void CmdSetAimPitch(float pitch)
+        {
+            netAimPitch = Mathf.Clamp(pitch, -85f, 85f);
+        }
+
+        private void OnNetFlashlightChanged(bool oldVal, bool newVal)
+        {
+            if (!isLocalPlayer)
+            {
+                GetComponent<FlashlightController>()?.ApplyNetworkFlashlightState(newVal);
+            }
+        }
+
+        public void NotifyLocalSlide(bool sliding)
+        {
+            if (isLocalPlayer && NetworkClient.active)
+            {
+                CmdSetSliding(sliding);
+            }
+        }
+
+        [Command]
+        private void CmdSetSliding(bool sliding)
+        {
+            netIsSliding = sliding;
+        }
+
+        private void OnNetSlideChanged(bool oldVal, bool newVal)
+        {
+            if (!isLocalPlayer && characterController != null)
+            {
+                characterController.PlayRemoteSlideAnimation(newVal);
+            }
+        }
+
+        public void NotifyLocalJump()
+        {
+            if (isLocalPlayer && NetworkClient.active)
+            {
+                lastSentGrounded = false;
+                CmdNotifyJump();
+            }
+        }
+
+        [Command]
+        private void CmdNotifyJump()
+        {
+            netIsGrounded = false;
+            RpcNotifyJump();
+        }
+
+        [ClientRpc(includeOwner = false)]
+        private void RpcNotifyJump()
+        {
+            if (remoteJumpAirTimer > 0.1f) return;
+            remoteJumpAirTimer = 0.85f;
+            remoteAirborneElapsed = 0f;
+            remoteVerticalStillTime = 0f;
+            if (characterController != null)
+            {
+                characterController.PlayRemoteJumpAnimation();
+            }
+        }
+
+        [Command]
+        private void CmdSetGrounded(bool grounded)
+        {
+            netIsGrounded = grounded;
+        }
+
         private void Awake()
         {
             if (characterController == null)
@@ -266,8 +371,10 @@ namespace Pucaci.Network
             // Matikan pergerakan lokal dan pembacaan input
             if (characterController != null)
             {
+                characterController.EnsureRemoteHierarchyInitialized();
                 characterController.enabled = false;
             }
+            GetComponent<FlashlightController>()?.ApplyNetworkFlashlightState(netFlashlightOn);
 
             // Matikan CharacterController bawaan Unity agar NetworkTransform dapat memindahkan objek secara mulus tanpa tahanan fisika
             if (unityCharacterController == null)
@@ -322,27 +429,56 @@ namespace Pucaci.Network
             try { isLocal = isLocalPlayer; } catch { isLocal = true; }
             bool matchStarted = (PucaciNetworkManager.singleton != null && PucaciNetworkManager.singleton.IsMatchStarted);
 
-            if (nameTagObject == null)
+            if (nameTagObject != null)
             {
-                CreateOverheadNameTag();
-            }
-            else
-            {
-                nameTagObject.SetActive(!isLocal && !matchStarted);
-                if (nameTagText != null)
-                {
-                    nameTagText.text = $"Pemain {netId}";
-                }
+                nameTagObject.SetActive(false);
             }
         }
 
         private void Update()
         {
+            if (isLocalPlayer)
+            {
+#if ENABLE_INPUT_SYSTEM
+                if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f9Key.wasPressedThisFrame)
+                {
+                    showSyncDebugOverlay = !showSyncDebugOverlay;
+                }
+#endif
+                if (characterController != null && NetworkClient.active)
+                {
+                    bool groundedNow = characterController.IsGrounded;
+                    if (groundedNow != lastSentGrounded)
+                    {
+                        lastSentGrounded = groundedNow;
+                        CmdSetGrounded(groundedNow);
+                    }
+
+                    if (cameraRoot != null && Time.time >= nextAimPitchSendTime)
+                    {
+                        float pitch = cameraRoot.transform.localEulerAngles.x;
+                        if (pitch > 180f) pitch -= 360f;
+                        if (Mathf.Abs(pitch - lastSentAimPitch) > 1.5f)
+                        {
+                            lastSentAimPitch = pitch;
+                            nextAimPitchSendTime = Time.time + 0.06f;
+                            CmdSetAimPitch(pitch);
+                        }
+                    }
+                }
+                return;
+            }
+
             // Untuk karakter pemain lain di layar kita:
             // Hitung kecepatan dan translasi gerak nyata dari NetworkTransform
-            // lalu update animasi (jalan/lari/idle/mundur/strafe) secara mulus
+            // lalu update animasi (jalan/lari/idle/mundur/strafe/lompat) secara mulus
             if (!isLocalPlayer)
             {
+                if (remoteJumpAirTimer > 0f)
+                {
+                    remoteJumpAirTimer = Mathf.Max(0f, remoteJumpAirTimer - Time.deltaTime);
+                }
+
                 if (characterController != null && characterController.IsDead)
                 {
                     return;
@@ -360,7 +496,28 @@ namespace Pucaci.Network
 
                 if (characterController != null)
                 {
-                    characterController.UpdateRemoteMovement(delta, Time.deltaTime);
+                    bool rawAirborne = !netIsGrounded || remoteJumpAirTimer > 0f;
+                    if (rawAirborne)
+                    {
+                        remoteAirborneElapsed += Time.deltaTime;
+                        if (Mathf.Abs(delta.y) < 0.004f)
+                        {
+                            remoteVerticalStillTime += Time.deltaTime;
+                        }
+                        else
+                        {
+                            remoteVerticalStillTime = 0f;
+                        }
+                    }
+                    else
+                    {
+                        remoteAirborneElapsed = 0f;
+                        remoteVerticalStillTime = 0f;
+                    }
+
+                    // Cegah pose lompat membeku di udara saat mendarat di pohon/pagar/lereng
+                    bool remoteGrounded = !rawAirborne || remoteVerticalStillTime > 0.22f || remoteAirborneElapsed > 1.15f;
+                    characterController.UpdateRemoteMovement(delta, Time.deltaTime, remoteGrounded, netIsSliding);
                     if (characterController.IsMaintainingSesajenSit)
                     {
                         characterController.MaintainSesajenSittingLoop();
@@ -371,28 +528,8 @@ namespace Pucaci.Network
 
         private void CreateOverheadNameTag()
         {
-            nameTagObject = new GameObject("OverheadNameTag");
-            nameTagObject.transform.SetParent(transform, false);
-            nameTagObject.transform.localPosition = new Vector3(0f, 2.2f, 0f);
-
-            nameTagText = nameTagObject.AddComponent<TextMesh>();
-            string idStr = (netIdentity != null) ? $" {netId}" : "";
-            nameTagText.text = $"Pemain{idStr}";
-            nameTagText.characterSize = 0.08f;
-            nameTagText.fontSize = 28;
-            nameTagText.anchor = TextAnchor.MiddleCenter;
-            nameTagText.alignment = TextAlignment.Center;
-            nameTagText.color = new Color(1f, 0.9f, 0.2f, 1f); // Kuning terang agar mudah dibaca di malam hari
-
-            // Jika diri sendiri, mode offline, atau pertandingan sudah dimulai, sembunyikan nametag
-            bool isLocal = false;
-            try { isLocal = isLocalPlayer; } catch { isLocal = true; }
-            bool matchStarted = (PucaciNetworkManager.singleton != null && PucaciNetworkManager.singleton.IsMatchStarted);
-            bool isOffline = (!NetworkClient.active && !NetworkServer.active);
-            if (isLocal || matchStarted || isOffline)
-            {
-                nameTagObject.SetActive(false);
-            }
+            // Penamaan karakter di atas kepala dinonaktifkan sepenuhnya di dalam game
+            if (nameTagObject != null) nameTagObject.SetActive(false);
         }
 
         private void LateUpdate()
@@ -402,20 +539,14 @@ namespace Pucaci.Network
 
             if (!isLocal && characterController != null)
             {
-                // Pastikan posisi Y pemain lain menempel tepat di permukaan tanah agar tidak mengambang di POV pemain lain
-                var health = GetComponent<PlayerHealth>();
-                var roleMgr = GetComponent<Pucaci.Player.PlayerRoleManager>();
-                bool isDeadRemote = (health != null && health.IsDead) || characterController.IsDead;
-                bool isFlyingGhost = (roleMgr != null && roleMgr.IsKuntilanakForm);
-                if (!isDeadRemote && !isFlyingGhost && !characterController.IsChokeLifted)
+                // Terapkan pitch pandangan owner ke cameraRoot remote agar arah senter & tangan mengikuti owner
+                if (cameraRoot != null)
                 {
-                    float groundY = characterController.GetGroundHeight(transform.position);
-                    if (groundY > -1000f && Mathf.Abs(transform.position.y - groundY) > 0.04f)
-                    {
-                        transform.position = new Vector3(transform.position.x, groundY, transform.position.z);
-                    }
+                    Quaternion targetPitch = Quaternion.Euler(netAimPitch, 0f, 0f);
+                    cameraRoot.transform.localRotation = Quaternion.Slerp(cameraRoot.transform.localRotation, targetPitch, Time.deltaTime * 18f);
                 }
 
+                // Biarkan NetworkTransformReliable menjadi satu-satunya pengatur posisi Y agar kaki tidak masuk tanah/bertarung dengan interpolasi
                 characterController.LockRemoteModelAndHipsLateUpdate();
             }
 
@@ -454,26 +585,28 @@ namespace Pucaci.Network
             }
         }
 
+        private void OnGUI()
+        {
+            if (!showSyncDebugOverlay || !isLocalPlayer) return;
+
+            var all = FindObjectsOfType<PlayerNetworkSetup>();
+            GUILayout.BeginArea(new Rect(14, 140, 440, 260), GUI.skin.box);
+            GUILayout.Label($"[SyncDebug F9] SendRate={NetworkServer.sendRate} BufferMult={PucaciNetworkManager.singleton?.snapshotSettings.bufferTimeMultiplier}");
+            foreach (var p in all)
+            {
+                if (p == null) continue;
+                var fc = p.GetComponent<FlashlightController>();
+                string tag = p.isLocalPlayer ? "OWNER" : "REMOTE";
+                GUILayout.Label($"{tag} netId={p.netId} pos={p.transform.position:F2} grounded={p.netIsGrounded} light={p.netFlashlightOn}/{(fc != null && fc.IsFlashlightOn)} pitch={p.netAimPitch:F1}");
+            }
+            GUILayout.EndArea();
+        }
+
         public void UpdateNameTagText(string newText)
         {
-            if (nameTagObject == null)
+            if (nameTagObject != null)
             {
-                CreateOverheadNameTag();
-            }
-
-            if (nameTagText != null)
-            {
-                nameTagText.text = newText;
-            }
-
-            // Sembunyikan jika diri sendiri, mode offline, atau pertandingan sudah dimulai
-            bool isLocal = false;
-            try { isLocal = isLocalPlayer; } catch { isLocal = true; }
-            bool matchStarted = (PucaciNetworkManager.singleton != null && PucaciNetworkManager.singleton.IsMatchStarted);
-            bool isOffline = (!NetworkClient.active && !NetworkServer.active);
-            if (isLocal || matchStarted || isOffline)
-            {
-                if (nameTagObject != null) nameTagObject.SetActive(false);
+                nameTagObject.SetActive(false);
             }
         }
 

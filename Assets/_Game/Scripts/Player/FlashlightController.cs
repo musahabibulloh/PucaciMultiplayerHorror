@@ -118,11 +118,13 @@ namespace Pucaci.Player
 
         // Status internal
         private bool isFlashlightOn;
+        public bool IsFlashlightOn => isFlashlightOn;
         private bool isGhostMode = false;
         private bool isDeadState = false;
         private bool isEquippedInHand = true;
         private bool isSuppressedBySesajen = false;
         private bool wasOnBeforeSesajenSuppression = false;
+        private bool? desiredNetworkFlashlightOn;
         private float currentWeight;
         private float swayTimer;
         private Material dynamicMaterial;
@@ -327,6 +329,10 @@ namespace Pucaci.Player
                     spotLight.intensity = lightIntensity;
                     spotLight.color = new Color(1.0f, 0.98f, 0.94f, 1.0f);
                     spotLight.shadows = LightShadows.None;
+                    if (desiredNetworkFlashlightOn.HasValue)
+                    {
+                        isFlashlightOn = desiredNetworkFlashlightOn.Value && isEquippedInHand && !isGhostMode && !isDeadState;
+                    }
                     spotLight.enabled = isFlashlightOn;
                 }
             }
@@ -367,25 +373,29 @@ namespace Pucaci.Player
                 }
             }
 
-            // Matikan lampu senter saat menghancurkan/memperbaiki sesajen dan pulihkan setelah selesai/batal
+            // Matikan lampu senter saat menghancurkan/memperbaiki sesajen dan pulihkan setelah selesai/batal (hanya untuk pemain lokal)
             bool isInteractingWithSesajen = (sesajenInteractor != null && sesajenInteractor.IsInteracting &&
                 (sesajenInteractor.CurrentMode == SesajenInteractionMode.Destroy || sesajenInteractor.CurrentMode == SesajenInteractionMode.Repair));
 
-            if (isInteractingWithSesajen && !isSuppressedBySesajen)
+            var netSetup = GetComponent<Pucaci.Network.PlayerNetworkSetup>();
+            if (netSetup == null || netSetup.isLocalPlayer || (!Mirror.NetworkClient.active && !Mirror.NetworkServer.active))
             {
-                isSuppressedBySesajen = true;
-                wasOnBeforeSesajenSuppression = isFlashlightOn;
-                if (isFlashlightOn)
+                if (isInteractingWithSesajen && !isSuppressedBySesajen)
                 {
-                    SetFlashlightState(false, playSound: false);
+                    isSuppressedBySesajen = true;
+                    wasOnBeforeSesajenSuppression = isFlashlightOn;
+                    if (isFlashlightOn)
+                    {
+                        SetFlashlightState(false, playSound: false);
+                    }
                 }
-            }
-            else if (!isInteractingWithSesajen && isSuppressedBySesajen)
-            {
-                isSuppressedBySesajen = false;
-                if (wasOnBeforeSesajenSuppression && !isGhostMode)
+                else if (!isInteractingWithSesajen && isSuppressedBySesajen)
                 {
-                    SetFlashlightState(true, playSound: false);
+                    isSuppressedBySesajen = false;
+                    if (wasOnBeforeSesajenSuppression && !isGhostMode)
+                    {
+                        SetFlashlightState(true, playSound: false);
+                    }
                 }
             }
 
@@ -722,7 +732,11 @@ namespace Pucaci.Player
             {
                 flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode && !isDeadState);
             }
-            if (isEquippedInHand && !isGhostMode && !isDeadState && !isSuppressedBySesajen)
+            if (desiredNetworkFlashlightOn.HasValue)
+            {
+                ApplyNetworkFlashlightState(desiredNetworkFlashlightOn.Value);
+            }
+            else if (isEquippedInHand && !isGhostMode && !isDeadState && !isSuppressedBySesajen)
             {
                 SetFlashlightState(true, playSound: true);
             }
@@ -766,6 +780,35 @@ namespace Pucaci.Player
             {
                 audioSource.pitch = isFlashlightOn ? 1.05f : 0.95f;
                 audioSource.PlayOneShot(toggleSound, 0.8f);
+            }
+
+            var netSetup = GetComponent<Pucaci.Network.PlayerNetworkSetup>();
+            if (netSetup != null && netSetup.isLocalPlayer)
+            {
+                netSetup.NotifyLocalFlashlightState(isFlashlightOn);
+            }
+        }
+
+        public void ApplyNetworkFlashlightState(bool on)
+        {
+            desiredNetworkFlashlightOn = on;
+            isFlashlightOn = on && isEquippedInHand && !isGhostMode && !isDeadState;
+            if (spotLight != null)
+            {
+                spotLight.enabled = isFlashlightOn;
+            }
+            if (dynamicMaterial != null)
+            {
+                if (isFlashlightOn)
+                {
+                    dynamicMaterial.EnableKeyword("_EMISSION");
+                    dynamicMaterial.SetColor("_EmissionColor", new Color(1.8f, 1.8f, 1.8f, 1f));
+                }
+                else
+                {
+                    dynamicMaterial.DisableKeyword("_EMISSION");
+                    dynamicMaterial.SetColor("_EmissionColor", Color.black);
+                }
             }
         }
 

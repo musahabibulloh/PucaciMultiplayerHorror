@@ -64,6 +64,15 @@ namespace Pucaci.Gameplay
         {
             flickerSeed = Random.Range(0f, 100f);
             rootCollider = GetComponent<Collider>();
+            if (rootCollider != null)
+            {
+                rootCollider.isTrigger = true;
+            }
+            var childColliders = GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < childColliders.Length; i++)
+            {
+                if (childColliders[i] != null) childColliders[i].isTrigger = true;
+            }
             if (candleLight != null)
             {
                 lightOriginalIntensity = candleLight.intensity;
@@ -378,11 +387,11 @@ namespace Pucaci.Gameplay
                 ambientAudio.Play();
             }
 
-            // Kembalikan collider solid normal
+            // Tetap jadikan trigger agar tidak menghalangi pergerakan player
             if (rootCollider != null)
             {
                 rootCollider.enabled = true;
-                rootCollider.isTrigger = false;
+                rootCollider.isTrigger = true;
             }
 
             // Mainkan suara perbaikan gaib (denting lonceng/gong ritual suci)

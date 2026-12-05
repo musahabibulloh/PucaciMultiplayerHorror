@@ -58,6 +58,8 @@ namespace Pucaci.Player
         private SesajenInteractionMode currentMode = SesajenInteractionMode.None;
         private bool isInteracting = false;
         private bool isPlayingDestroyAnim = false;
+        [SyncVar(hook = nameof(OnSyncProcessChanged))]
+        private bool syncIsPlayingProcess = false;
         private bool requireReleaseBeforeRetry = false;
         private float failedMessageTimer = 0f;
         private Vector3 interactionStartPosition;
@@ -95,6 +97,7 @@ namespace Pucaci.Player
 
         private void Awake()
         {
+            syncInterval = 0f;
             modelManager = GetComponent<CharacterModelManager>();
             roleManager = GetComponent<PlayerRoleManager>();
             characterController = GetComponent<PlayerCharacterController>();
@@ -173,7 +176,22 @@ namespace Pucaci.Player
             {
                 try { isLocal = isLocalPlayer; } catch { isLocal = true; }
             }
-            if (!isLocal) return;
+            if (!isLocal)
+            {
+                if (syncIsPlayingProcess)
+                {
+                    characterController?.MaintainSesajenSittingLoop();
+                }
+                else
+                {
+                    SetProcessAudioPlaying(false);
+                    if (characterController != null && characterController.IsPlayingSesajenAnimation())
+                    {
+                        characterController.CancelDestroySesajen();
+                    }
+                }
+                return;
+            }
 
             if (failedMessageTimer > 0f)
             {
@@ -572,6 +590,7 @@ namespace Pucaci.Player
             {
                 if (NetworkServer.active && isServer)
                 {
+                    syncIsPlayingProcess = play;
                     RpcSetDestroySesajenAnim(play);
                 }
                 else if (NetworkClient.active && isLocalPlayer)
@@ -583,6 +602,7 @@ namespace Pucaci.Player
 
         private void SendFinishSesajenAnimation()
         {
+            SetProcessAudioPlaying(false);
             if (characterController == null)
             {
                 characterController = GetComponent<PlayerCharacterController>();
@@ -597,6 +617,7 @@ namespace Pucaci.Player
             {
                 if (NetworkServer.active && isServer)
                 {
+                    syncIsPlayingProcess = false;
                     RpcFinishDestroySesajenAnim();
                 }
                 else if (NetworkClient.active && isLocalPlayer)
@@ -606,13 +627,26 @@ namespace Pucaci.Player
             }
         }
 
-        [Command]
+        private void OnSyncProcessChanged(bool oldVal, bool newVal)
+        {
+            if (isLocalPlayer) return;
+            SetProcessAudioPlaying(newVal);
+            if (characterController == null) characterController = GetComponent<PlayerCharacterController>();
+            if (characterController != null)
+            {
+                if (newVal) characterController.TriggerDestroySesajen();
+                else characterController.CancelDestroySesajen();
+            }
+        }
+
+        [Command(channel = Channels.Reliable)]
         private void CmdFinishDestroySesajenAnim()
         {
+            syncIsPlayingProcess = false;
             RpcFinishDestroySesajenAnim();
         }
 
-        [ClientRpc(includeOwner = false)]
+        [ClientRpc(includeOwner = false, channel = Channels.Reliable)]
         private void RpcFinishDestroySesajenAnim()
         {
             SetProcessAudioPlaying(false);
@@ -626,13 +660,14 @@ namespace Pucaci.Player
             }
         }
 
-        [Command]
+        [Command(channel = Channels.Reliable)]
         private void CmdSetDestroySesajenAnim(bool play)
         {
+            syncIsPlayingProcess = play;
             RpcSetDestroySesajenAnim(play);
         }
 
-        [ClientRpc(includeOwner = false)]
+        [ClientRpc(includeOwner = false, channel = Channels.Reliable)]
         private void RpcSetDestroySesajenAnim(bool play)
         {
             SetProcessAudioPlaying(play);
@@ -657,6 +692,7 @@ namespace Pucaci.Player
 
         private void ResetInteraction()
         {
+            SetProcessAudioPlaying(false);
             if (isPlayingDestroyAnim)
             {
                 isPlayingDestroyAnim = false;
