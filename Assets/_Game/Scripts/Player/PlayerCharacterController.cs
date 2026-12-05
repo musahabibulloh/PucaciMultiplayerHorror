@@ -138,7 +138,7 @@ namespace Pucaci.Player
                 // KECUALI:
                 // 1. Tanah (Ground) - agar tidak jatuh ke bawah dunia
                 // 2. Rumah (House) - hantu tidak bisa menembus / masuk ke dalam rumah!
-                if (!IsGroundCollider(col) && !IsHouseCollider(col))
+                if (!IsGroundCollider(col) && !IsHouseCollider(col) && !IsInvisibleBoundaryCollider(col))
                 {
                     if (ignoredColliders.Add(col))
                     {
@@ -160,6 +160,28 @@ namespace Pucaci.Player
                 }
             }
             ignoredColliders.Clear();
+        }
+
+        public static bool IsInvisibleBoundaryCollider(Collider col)
+        {
+            if (col == null) return false;
+            string n = col.gameObject.name;
+            if (n.StartsWith("RiverBlock_", System.StringComparison.OrdinalIgnoreCase) ||
+                n.StartsWith("BridgeRail_", System.StringComparison.OrdinalIgnoreCase) ||
+                n.StartsWith("BankWall_", System.StringComparison.OrdinalIgnoreCase) ||
+                n.StartsWith("Wall_", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (col.transform.parent != null)
+            {
+                string pn = col.transform.parent.name;
+                if (pn == "Sungai_InvisibleWalls" || pn == "Desa_Perimeter_InvisibleWalls")
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public static bool IsGroundCollider(Collider col)
@@ -283,7 +305,7 @@ namespace Pucaci.Player
 
         private void OnControllerColliderHit(ControllerColliderHit hit)
         {
-            if (isGhostPhasing && hit.collider != null && !IsGroundCollider(hit.collider) && !IsHouseCollider(hit.collider))
+            if (isGhostPhasing && hit.collider != null && !IsGroundCollider(hit.collider) && !IsHouseCollider(hit.collider) && !IsInvisibleBoundaryCollider(hit.collider))
             {
                 if (ignoredColliders.Add(hit.collider))
                 {
@@ -423,6 +445,8 @@ namespace Pucaci.Player
         private Vector3 lastMoveDirection;
         private bool isDead;
         private bool isImmobilized;
+        private float jamuSpeedBoostTimer = 0f;
+        private float jamuSpeedMultiplier = 1.55f;
         private bool isChokeLifted;
         private float chokeLiftAmount;
         private float targetChokeLift = 0.55f;
@@ -764,6 +788,10 @@ namespace Pucaci.Player
             {
                 attackAnimTimer = Mathf.Max(0f, attackAnimTimer - Time.deltaTime);
             }
+            if (jamuSpeedBoostTimer > 0f)
+            {
+                jamuSpeedBoostTimer = Mathf.Max(0f, jamuSpeedBoostTimer - Time.deltaTime);
+            }
 
             HandleCursorToggle();
 
@@ -801,11 +829,26 @@ namespace Pucaci.Player
 
             CheckGrounded();
             HandleLook();
-            HandleSlideInput();
             HandleMovement();
             HandleJumpAndGravity();
             HandleSpecialActions();
             UpdateAnimator();
+        }
+
+        public void LockRemoteModelAndHipsLateUpdate()
+        {
+            if (modelTransform != null)
+            {
+                Vector3 chokeLift = (!isDead && isChokeLifted) ? Vector3.up * 0.45f : Vector3.zero;
+                Vector3 deathOffset = isDead ? Vector3.down * 0.08f : Vector3.zero;
+                modelTransform.localPosition = modelOffset + chokeLift + deathOffset;
+            }
+
+            if (!isDead && hipsTransform != null)
+            {
+                Vector3 current = hipsTransform.localPosition;
+                hipsTransform.localPosition = new Vector3(initialHipsLocalX, current.y, initialHipsLocalZ);
+            }
         }
 
         private void LateUpdate()
@@ -1050,7 +1093,7 @@ namespace Pucaci.Player
             }
         }
 
-        private bool IsLockedBySesajenInteraction()
+        public bool IsLockedBySesajenInteraction()
         {
             if (sesajenInteractor == null) sesajenInteractor = GetComponent<PlayerSesajenInteractor>();
             return sesajenInteractor != null && sesajenInteractor.IsInteracting;
@@ -1122,17 +1165,14 @@ namespace Pucaci.Player
             if (hasMoveInput)
             {
                 float currentTargetFlightSpeed = isGhostSpeedBoosted ? ghostFlightSpeed : flightSpeed;
-                float targetSpeed = isFlyingCharacter ? currentTargetFlightSpeed : (isSprint ? sprintSpeed : walkSpeed);
+                float boostMult = jamuSpeedBoostTimer > 0f ? jamuSpeedMultiplier : 1f;
+                float targetSpeed = (isFlyingCharacter ? currentTargetFlightSpeed : (isSprint ? sprintSpeed : walkSpeed)) * boostMult;
                 currentHorizontalSpeed = Mathf.Lerp(currentHorizontalSpeed, targetSpeed, Time.deltaTime * accelerationRate);
                 
                 Vector3 moveDirection;
                 if (isFlyingCharacter)
                 {
                     Transform aimRef = cameraRoot != null ? cameraRoot : transform;
-                    // Terbang 3D penuh mengikuti arah pandang crosshair kamera:
-                    // W = terbang ke arah crosshair (ke atas jika lihat atas, ke bawah jika lihat bawah)
-                    // S = terbang mundur menjauhi crosshair
-                    // A / D = strafe kiri / kanan relatif terhadap pandangan kamera
                     moveDirection = (aimRef.right * moveInput.x + aimRef.forward * moveInput.y).normalized;
                 }
                 else
@@ -1143,13 +1183,13 @@ namespace Pucaci.Player
                 Vector3 finalMove = moveDirection * (currentHorizontalSpeed * Time.deltaTime);
                 if (isFlyingCharacter)
                 {
-                    // Tambahkan vertical velocity tambahan jika menekan Space atau Ctrl
                     finalMove.y += verticalVelocity * Time.deltaTime;
                 }
                 else
                 {
                     finalMove.y = verticalVelocity * Time.deltaTime;
                 }
+                finalMove = ClampVerticalAboveTerrain(finalMove);
                 controller.Move(finalMove);
             }
             else
@@ -1157,8 +1197,57 @@ namespace Pucaci.Player
                 // Berhenti seketika saat tombol dilepas: tidak ada gerakan sisa atau deselerasi berlebih
                 currentHorizontalSpeed = 0f;
                 Vector3 finalMove = Vector3.up * (verticalVelocity * Time.deltaTime);
+                finalMove = ClampVerticalAboveTerrain(finalMove);
                 controller.Move(finalMove);
             }
+        }
+
+        private float initialGroundY = 0f;
+        private bool hasInitialGroundY = false;
+
+        private float GetBaseTerrainHeight(Vector3 pos)
+        {
+            if (Terrain.activeTerrain != null)
+            {
+                return Terrain.activeTerrain.SampleHeight(pos) + Terrain.activeTerrain.transform.position.y;
+            }
+            if (!hasInitialGroundY)
+            {
+                initialGroundY = GetGroundHeight(transform.position);
+                hasInitialGroundY = true;
+            }
+            return initialGroundY;
+        }
+
+        private Vector3 ClampVerticalAboveTerrain(Vector3 moveDelta)
+        {
+            Vector3 nextPos = transform.position + moveDelta;
+            float terrainY = GetBaseTerrainHeight(nextPos);
+            // Kuntilanak bisa terbang di atas genteng/rumah (maks 9.5m di atas tanah); manusia dibatasi agar tidak bisa naik atap/pohon
+            float maxAllowedY = terrainY + (isFlyingCharacter ? 9.5f : 2.3f);
+
+            if (nextPos.y > maxAllowedY)
+            {
+                if (isFlyingCharacter)
+                {
+                    moveDelta.y = Mathf.Min(moveDelta.y, Mathf.Max(-2.5f * Time.deltaTime, maxAllowedY - transform.position.y));
+                    if (verticalVelocity > 0f) verticalVelocity = 0f;
+                }
+                else if (moveDelta.y > 0f)
+                {
+                    moveDelta.y = Mathf.Max(0f, maxAllowedY - transform.position.y);
+                    if (verticalVelocity > 0f) verticalVelocity = 0f;
+                }
+            }
+
+            // Cegah pemain naik ke atas collider rumah/pohon yang posisinya lebih tinggi dari tanah
+            if (!isFlyingCharacter && transform.position.y > terrainY + 1.6f && isGrounded)
+            {
+                // Jika terdeteksi berdiri di atas objek tinggi (atap/pohon), dorong turun perlahan
+                moveDelta.y = Mathf.Min(moveDelta.y, -3.0f * Time.deltaTime);
+            }
+
+            return moveDelta;
         }
 
         private void HandleJumpAndGravity()
@@ -1231,12 +1320,7 @@ namespace Pucaci.Player
 
         private void HandleSlideInput()
         {
-            if (isFlyingCharacter || IsLockedBySesajenInteraction()) return;
-
-            if (GetSlideInput() && isGrounded && !isSliding && currentHorizontalSpeed > walkSpeed * 0.8f)
-            {
-                StartSlide();
-            }
+            // Mekanik slide (Ctrl/C) dinonaktifkan untuk semua karakter
         }
 
         private void StartSlide()
@@ -1300,16 +1384,44 @@ namespace Pucaci.Player
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
-                if (Keyboard.current.gKey.wasPressedThisFrame) TriggerStumble();
-                if (Keyboard.current.hKey.wasPressedThisFrame) TriggerDeath();
-                if (Keyboard.current.jKey.wasPressedThisFrame) TriggerGetUp();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (Keyboard.current.digit8Key.wasPressedThisFrame || Keyboard.current.numpad8Key.wasPressedThisFrame)
+                {
+                    RequestSpawnDeveloperTestGhost();
+                }
+#endif
             }
 #else
-            if (Input.GetKeyDown(KeyCode.G)) TriggerStumble();
-            if (Input.GetKeyDown(KeyCode.H)) TriggerDeath();
-            if (Input.GetKeyDown(KeyCode.J)) TriggerGetUp();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Input.GetKeyDown(KeyCode.Alpha8) || Input.GetKeyDown(KeyCode.Keypad8))
+            {
+                RequestSpawnDeveloperTestGhost();
+            }
+#endif
 #endif
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private void RequestSpawnDeveloperTestGhost()
+        {
+            Vector3 spawnPos = transform.position + transform.forward * 2.5f;
+            if (Physics.Raycast(spawnPos + Vector3.up * 2f, Vector3.down, out RaycastHit groundHit, 10f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                spawnPos.y = groundHit.point.y;
+            }
+            Quaternion spawnRot = Quaternion.LookRotation(-transform.forward, Vector3.up);
+
+            var roleMgr = GetComponent<PlayerRoleManager>();
+            if (roleMgr != null)
+            {
+                roleMgr.RequestSpawnDeveloperTestGhost(spawnPos, spawnRot);
+            }
+            else
+            {
+                PlayerRoleManager.SpawnDeveloperTestGhostAt(spawnPos, spawnRot);
+            }
+        }
+#endif
 
         private void HandleVoiceChatAction()
         {
@@ -1360,29 +1472,6 @@ namespace Pucaci.Player
                 if (fullBodyMesh != null && (fppCustomMesh == null || fullBodyMesh != fppCustomMesh))
                 {
                     characterRenderer.sharedMesh = fullBodyMesh;
-                }
-
-                var modelMgrOutline = GetComponent<CharacterModelManager>();
-                if (modelMgrOutline != null && modelMgrOutline.ActiveModel != null)
-                {
-                    var activeApplier = Pucaci.Rendering.ToonOutlineApplier.ApplyTo(modelMgrOutline.ActiveModel, 3.8f);
-                    if (activeApplier != null)
-                    {
-                        activeApplier.ApplyOutline();
-                        activeApplier.SetOutlineEnabled(true);
-                    }
-                }
-                else
-                {
-                    var allAppliers = GetComponentsInChildren<Pucaci.Rendering.ToonOutlineApplier>(true);
-                    foreach (var applier in allAppliers)
-                    {
-                        if (applier != null && applier.gameObject.activeInHierarchy)
-                        {
-                            applier.ApplyOutline();
-                            applier.SetOutlineEnabled(true);
-                        }
-                    }
                 }
             }
 
@@ -1631,6 +1720,18 @@ namespace Pucaci.Player
             currentHorizontalSpeed *= 0.3f;
         }
 
+        public void TriggerHit()
+        {
+            SetSafeTrigger(HitHash);
+            currentHorizontalSpeed *= 0.45f;
+        }
+
+        public void ActivateJamuSpeedBoost(float duration = 6.0f, float multiplier = 1.55f)
+        {
+            jamuSpeedBoostTimer = Mathf.Max(jamuSpeedBoostTimer, duration);
+            jamuSpeedMultiplier = Mathf.Max(1f, multiplier);
+        }
+
         public void TriggerDeath()
         {
             isDead = true;
@@ -1686,6 +1787,31 @@ namespace Pucaci.Player
             {
                 isDead = false;
                 isImmobilized = false;
+                isChokeLifted = false;
+                chokeLiftAmount = 0f;
+                verticalVelocity = 0f;
+
+                Vector3 euler = transform.eulerAngles;
+                transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
+
+                if (modelTransform != null)
+                {
+                    modelTransform.localPosition = modelOffset;
+                    modelTransform.localRotation = Quaternion.identity;
+                }
+
+                // Reset semua Animator anak agar tidak tertinggal pose mati (terlentang/miring)
+                var animators = GetComponentsInChildren<Animator>(true);
+                for (int i = 0; i < animators.Length; i++)
+                {
+                    var anim = animators[i];
+                    if (anim == null || anim.runtimeAnimatorController == null) continue;
+                    anim.ResetTrigger(DeathHash);
+                    anim.ResetTrigger(DieHash);
+                    anim.ResetTrigger(HitHash);
+                    anim.Rebind();
+                    anim.Update(0f);
+                }
 
                 // Kembalikan ukuran normal CharacterController dan aktifkan kembali saat bangkit
                 if (controller != null)
@@ -1900,24 +2026,11 @@ namespace Pucaci.Player
 
         private bool GetFlyDownInput()
         {
-#if ENABLE_INPUT_SYSTEM
-            if (Keyboard.current != null && (Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.cKey.isPressed)) return true;
-            if (Gamepad.current != null && Gamepad.current.buttonEast.isPressed) return true;
-#else
-            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.C)) return true;
-#endif
             return false;
         }
 
         private bool GetSlideInput()
         {
-            if (isFlyingCharacter) return false;
-#if ENABLE_INPUT_SYSTEM
-            if (Keyboard.current != null && (Keyboard.current.leftCtrlKey.wasPressedThisFrame || Keyboard.current.cKey.wasPressedThisFrame)) return true;
-            if (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame) return true;
-#else
-            if (Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.C)) return true;
-#endif
             return false;
         }
 

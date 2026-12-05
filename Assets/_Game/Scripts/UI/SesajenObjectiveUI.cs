@@ -58,6 +58,7 @@ namespace Pucaci.UI
         private Image skillCheckZoneImage;
         private RectTransform skillCheckNeedleRect;
         private TextMeshProUGUI skillCheckLabel;
+        private TextMeshProUGUI matchTimerText;
 
         private void Awake()
         {
@@ -79,6 +80,14 @@ namespace Pucaci.UI
                 SesajenManager.Instance.OnSurvivorVictory += ShowSurvivorVictoryScreen;
                 SesajenManager.Instance.OnImpostorVictory += ShowImpostorVictoryScreen;
                 UpdateObjectiveDisplay(SesajenManager.Instance.DestroyedCount, SesajenManager.Instance.TotalSesajen);
+
+                if (SesajenManager.Instance.IsSurvivorWon) ShowSurvivorVictoryScreen();
+                else if (SesajenManager.Instance.IsImpostorWon) ShowImpostorVictoryScreen();
+            }
+
+            if (Pucaci.Network.PucaciNetworkManager.singleton != null)
+            {
+                Pucaci.Network.PucaciNetworkManager.singleton.OnMatchEndedEvent += HandleNetworkMatchEnded;
             }
 
             if (victoryMenuButton != null)
@@ -87,6 +96,69 @@ namespace Pucaci.UI
             }
 
             EnsureCrosshairRadialRing();
+            EnsureMatchTimerUI();
+        }
+
+        private void EnsureMatchTimerUI()
+        {
+            if (matchTimerText != null) return;
+            var canvas = GetComponentInParent<Canvas>() ?? FindObjectOfType<Canvas>();
+            if (canvas == null) return;
+
+            var existing = canvas.transform.Find("MatchTimerText");
+            GameObject tObj = existing != null
+                ? existing.gameObject
+                : new GameObject("MatchTimerText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            if (existing == null) tObj.transform.SetParent(canvas.transform, false);
+
+            var rt = tObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -18f);
+            rt.sizeDelta = new Vector2(260f, 44f);
+
+            matchTimerText = tObj.GetComponent<TextMeshProUGUI>();
+            matchTimerText.fontSize = 30f;
+            matchTimerText.fontStyle = FontStyles.Bold;
+            matchTimerText.alignment = TextAlignmentOptions.Center;
+            matchTimerText.color = Color.white;
+            matchTimerText.outlineWidth = 0.24f;
+            matchTimerText.outlineColor = new Color32(0, 0, 0, 235);
+            matchTimerText.raycastTarget = false;
+            matchTimerText.text = "";
+        }
+
+        private void UpdateMatchTimerUI()
+        {
+            if (matchTimerText == null) EnsureMatchTimerUI();
+            if (matchTimerText == null) return;
+
+            var mgr = SesajenManager.Instance;
+            if (mgr == null || !mgr.IsMatchTimerRunning)
+            {
+                matchTimerText.text = "";
+                return;
+            }
+
+            float rem = mgr.RemainingMatchSeconds;
+            int totalSec = Mathf.CeilToInt(rem);
+            int mins = totalSec / 60;
+            int secs = totalSec % 60;
+
+            string timeStr = $"{mins:00}:{secs:00}";
+            if (totalSec <= 30)
+            {
+                matchTimerText.text = $"<color=#FF3B4E>{timeStr}</color>";
+            }
+            else if (totalSec <= 60)
+            {
+                matchTimerText.text = $"<color=#FFB347>{timeStr}</color>";
+            }
+            else
+            {
+                matchTimerText.text = timeStr;
+            }
         }
 
         private void OnDestroy()
@@ -97,10 +169,31 @@ namespace Pucaci.UI
                 SesajenManager.Instance.OnSurvivorVictory -= ShowSurvivorVictoryScreen;
                 SesajenManager.Instance.OnImpostorVictory -= ShowImpostorVictoryScreen;
             }
+            if (Pucaci.Network.PucaciNetworkManager.singleton != null)
+            {
+                Pucaci.Network.PucaciNetworkManager.singleton.OnMatchEndedEvent -= HandleNetworkMatchEnded;
+            }
         }
+
+        private void HandleNetworkMatchEnded(bool survivorWon)
+        {
+            if (survivorWon) ShowSurvivorVictoryScreen();
+            else ShowImpostorVictoryScreen();
+        }
+
+        private bool lastDisplayedImpostorState = false;
 
         private void Update()
         {
+            UpdateMatchTimerUI();
+            if (localRoleManager != null && localRoleManager.IsImpostor != lastDisplayedImpostorState)
+            {
+                lastDisplayedImpostorState = localRoleManager.IsImpostor;
+                if (SesajenManager.Instance != null)
+                {
+                    UpdateObjectiveDisplay(SesajenManager.Instance.DestroyedCount, SesajenManager.Instance.TotalSesajen);
+                }
+            }
             if (crosshairRadialRing == null || crosshairRadialRingBG == null)
             {
                 EnsureCrosshairRadialRing();
@@ -144,7 +237,7 @@ namespace Pucaci.UI
                     }
                     else
                     {
-                        UpdateObjectiveDisplay(0, 5);
+                        UpdateObjectiveDisplay(0, 10);
                     }
                     break;
                 }
@@ -160,7 +253,7 @@ namespace Pucaci.UI
             }
             else
             {
-                UpdateObjectiveDisplay(0, 5);
+                UpdateObjectiveDisplay(0, 10);
             }
         }
 
@@ -661,10 +754,12 @@ namespace Pucaci.UI
         public void ShowSurvivorVictoryScreen()
         {
             HideCircularHUD();
+            transform.SetAsLastSibling();
 
             if (victoryModalPanel != null)
             {
                 victoryModalPanel.SetActive(true);
+                victoryModalPanel.transform.SetAsLastSibling();
             }
 
             if (victoryTitleText != null)
@@ -674,7 +769,10 @@ namespace Pucaci.UI
 
             if (victorySubtitleText != null)
             {
-                victorySubtitleText.text = "Seluruh sesajen di Desa Pucaci telah dihancurkan!\nKuntilanak kehilangan kekuatannya dan berhasil diusir selamanya.";
+                string returnNote = (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+                    ? "\n\n<color=#FFB347>Otomatis kembali ke Party Lobby dalam 5 detik...</color>"
+                    : "";
+                victorySubtitleText.text = "Seluruh sesajen di Desa Pucaci telah dihancurkan!\nKuntilanak kehilangan kekuatannya dan berhasil diusir selamanya." + returnNote;
             }
 
             Cursor.lockState = CursorLockMode.None;
@@ -684,20 +782,32 @@ namespace Pucaci.UI
         public void ShowImpostorVictoryScreen()
         {
             HideCircularHUD();
+            transform.SetAsLastSibling();
 
             if (victoryModalPanel != null)
             {
                 victoryModalPanel.SetActive(true);
+                victoryModalPanel.transform.SetAsLastSibling();
             }
+
+            bool isTimeout = SesajenManager.Instance != null && SesajenManager.Instance.IsTimeoutVictory;
 
             if (victoryTitleText != null)
             {
-                victoryTitleText.text = "<color=#FF1133><b>KUNTILANAK (IMPOSTOR) MENANG!</b></color>";
+                victoryTitleText.text = isTimeout
+                    ? "<color=#FF1133><b>WAKTU HABIS! HANTU MENANG!</b></color>"
+                    : "<color=#FF1133><b>KUNTILANAK (IMPOSTOR) MENANG!</b></color>";
             }
 
             if (victorySubtitleText != null)
             {
-                victorySubtitleText.text = "Seluruh survivor telah dihabisi tanpa ampun!\nDesa Pucaci kini sepenuhnya dikuasai Kuntilanak selamanya.";
+                string returnNote = (Mirror.NetworkClient.active || Mirror.NetworkServer.active)
+                    ? "\n\n<color=#FFB347>Otomatis kembali ke Party Lobby dalam 5 detik...</color>"
+                    : "";
+                string baseDesc = isTimeout
+                    ? "Survivor gagal menghancurkan seluruh sesajen sebelum waktu habis!\nDesa Pucaci kini sepenuhnya dikuasai Kuntilanak selamanya."
+                    : "Seluruh survivor telah dihabisi tanpa ampun!\nDesa Pucaci kini sepenuhnya dikuasai Kuntilanak selamanya.";
+                victorySubtitleText.text = baseDesc + returnNote;
             }
 
             Cursor.lockState = CursorLockMode.None;
@@ -708,7 +818,18 @@ namespace Pucaci.UI
         {
             if (Mirror.NetworkManager.singleton != null)
             {
-                Mirror.NetworkManager.singleton.StopHost();
+                if (Mirror.NetworkServer.active && Mirror.NetworkClient.isConnected)
+                {
+                    Mirror.NetworkManager.singleton.StopHost();
+                }
+                else if (Mirror.NetworkClient.isConnected)
+                {
+                    Mirror.NetworkManager.singleton.StopClient();
+                }
+                else if (Mirror.NetworkServer.active)
+                {
+                    Mirror.NetworkManager.singleton.StopServer();
+                }
             }
             SceneManager.LoadScene(0); // Load Main Menu
         }
@@ -871,6 +992,9 @@ namespace Pucaci.UI
                 if (existingVic != null)
                 {
                     victoryModalPanel = existingVic.gameObject;
+                    if (victoryTitleText == null) victoryTitleText = existingVic.Find("VictoryTitle")?.GetComponent<TextMeshProUGUI>();
+                    if (victorySubtitleText == null) victorySubtitleText = existingVic.Find("VictorySubtitle")?.GetComponent<TextMeshProUGUI>();
+                    if (victoryMenuButton == null) victoryMenuButton = existingVic.Find("ReturnMenuButton")?.GetComponent<Button>();
                 }
                 else
                 {

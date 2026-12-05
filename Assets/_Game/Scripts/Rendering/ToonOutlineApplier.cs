@@ -54,10 +54,7 @@ namespace Pucaci.Rendering
 
         private void Start()
         {
-            if (applyOnStart)
-            {
-                ApplyOutline();
-            }
+            RemoveOutline();
         }
 
         private void OnDestroy()
@@ -140,52 +137,7 @@ namespace Pucaci.Rendering
 
         public void ApplyOutline()
         {
-            outlineRenderers.Clear();
-
-            var renderers = includeChildren
-                ? GetComponentsInChildren<Renderer>(true)
-                : GetComponents<Renderer>();
-
-            foreach (var rend in renderers)
-            {
-                if (rend == null) continue;
-                if (rend.name.Contains("ToonOutline"))
-                {
-                    // [TAMBAHAN] Outline lama yang menempel di rumput/tanaman: hapus, jangan diaktifkan lagi
-                    if (rend.transform.parent != null && IsExcluded(rend.transform.parent))
-                    {
-                        if (Application.isPlaying) Destroy(rend.gameObject);
-                        else DestroyImmediate(rend.gameObject);
-                        continue;
-                    }
-
-                    rend.enabled = true;
-                    if (!outlineRenderers.Contains(rend)) outlineRenderers.Add(rend);
-                    continue;
-                }
-
-                // [TAMBAHAN] Lewati rumput/tanaman
-                if (IsExcluded(rend.transform)) continue;
-
-                if (rend is ParticleSystemRenderer || rend is TrailRenderer || rend is LineRenderer)
-                    continue;
-
-                // Hanya abaikan tanah, air, langit pada objek lingkungan statis (MeshRenderer).
-                // Karakter (SkinnedMeshRenderer) TIDAK BOLEH difilter nama karena model Pak Vincent bernama Plane.001!
-                if (rend is MeshRenderer)
-                {
-                    string nameLower = rend.gameObject.name.ToLower();
-                    if (nameLower.Contains("terrain") || nameLower.Contains("ground") || nameLower.Contains("water") || nameLower.Contains("sky"))
-                        continue;
-
-                    if (rend.CompareTag("Ground"))
-                        continue;
-                }
-
-                CreateOrUpdateOutlineForRenderer(rend);
-            }
-
-            isApplied = true;
+            RemoveOutline();
         }
 
         private void CreateOrUpdateOutlineForRenderer(Renderer rend)
@@ -411,17 +363,7 @@ namespace Pucaci.Rendering
         /// </summary>
         public static ToonOutlineApplier ApplyTo(GameObject target, float width = 3.8f)
         {
-            if (target == null) return null;
-
-            var applier = target.GetComponent<ToonOutlineApplier>();
-            if (applier == null)
-            {
-                applier = target.AddComponent<ToonOutlineApplier>();
-            }
-
-            applier.outlineWidth = width;
-            applier.ApplyOutline();
-            return applier;
+            return null;
         }
     }
 }

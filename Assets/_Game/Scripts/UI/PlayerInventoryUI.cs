@@ -58,10 +58,13 @@ namespace Pucaci.UI
             public Image cooldownOverlay;
         }
 
+        private readonly Dictionary<ItemType, Sprite> itemIconCache = new Dictionary<ItemType, Sprite>();
+
         private void Awake()
         {
             Instance = this;
             BuildUIHierarchy();
+            CharacterPortraitHUD.EnsureInstance();
         }
 
         private void Start()
@@ -90,28 +93,8 @@ namespace Pucaci.UI
         {
             if (slotsContainer == null) return;
 
-            bool isGhostHudVisible = false;
-            if (targetInventory != null)
-            {
-                var role = targetInventory.GetComponent<PlayerRoleManager>();
-                if (role != null && role.IsImpostor)
-                {
-                    isGhostHudVisible = true;
-                }
-            }
-
-            if (!isGhostHudVisible && GhostSkillHUDUI.Instance != null && GhostSkillHUDUI.Instance.gameObject.activeInHierarchy)
-            {
-                var cg = GhostSkillHUDUI.Instance.GetComponent<CanvasGroup>();
-                if (cg != null && cg.alpha > 0.05f)
-                {
-                    isGhostHudVisible = true;
-                }
-            }
-
-            // Jika HUD skill hantu aktif, letakkan slot inventory tepat di atas Ghost HUD (Y = 190)
-            // Jika Survivor normal (tanpa Ghost HUD), letakkan rapi di atas health/stamina bar (Y = 54)
-            float targetY = isGhostHudVisible ? 190f : 54f;
+            // Skill HUD berada di kiri bawah, sehingga Item Hotbar selalu berada di tengah bawah di atas health bar
+            float targetY = 62f;
             if (Mathf.Abs(slotsContainer.anchoredPosition.y - targetY) > 0.5f)
             {
                 slotsContainer.anchoredPosition = new Vector2(0f, targetY);
@@ -207,7 +190,7 @@ namespace Pucaci.UI
             slotsContainer.anchorMin = new Vector2(0.5f, 0f);
             slotsContainer.anchorMax = new Vector2(0.5f, 0f);
             slotsContainer.pivot = new Vector2(0.5f, 0f);
-            slotsContainer.anchoredPosition = new Vector2(0f, 32f);
+            slotsContainer.anchoredPosition = new Vector2(0f, 62f);
             slotsContainer.sizeDelta = new Vector2(400f, 90f);
 
             var hLayout = containerObj.AddComponent<HorizontalLayoutGroup>();
@@ -349,10 +332,10 @@ namespace Pucaci.UI
             var slotRoot = new GameObject($"Slot_{slotIndex + 1}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             slotRoot.transform.SetParent(slotsContainer, false);
             var rootRect = slotRoot.GetComponent<RectTransform>();
-            rootRect.sizeDelta = new Vector2(80f, 80f);
+            rootRect.sizeDelta = new Vector2(76f, 76f);
 
             var bg = slotRoot.GetComponent<Image>();
-            bg.color = new Color(0.12f, 0.12f, 0.16f, 0.88f);
+            bg.color = new Color(0.11f, 0.12f, 0.15f, 0.90f);
             elements.root = slotRoot;
             elements.background = bg;
 
@@ -367,19 +350,41 @@ namespace Pucaci.UI
             });
             elements.button = btn;
 
-            // Highlight Border (Bingkai Emas saat di-equip)
+            // Highlight Border (Bingkai Oranye terang saat di-equip seperti referensi)
             var borderObj = new GameObject("HighlightBorder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             borderObj.transform.SetParent(slotRoot.transform, false);
             var borderRect = borderObj.GetComponent<RectTransform>();
             borderRect.anchorMin = Vector2.zero;
             borderRect.anchorMax = Vector2.one;
-            borderRect.sizeDelta = new Vector2(6f, 6f);
+            borderRect.sizeDelta = new Vector2(8f, 8f);
             borderRect.anchoredPosition = Vector2.zero;
 
             var borderImg = borderObj.GetComponent<Image>();
-            borderImg.color = new Color(1.0f, 0.82f, 0.2f, 0.95f);
+            borderImg.color = new Color(0.95f, 0.44f, 0.10f, 1.0f);
             borderObj.SetActive(false);
             elements.highlightBorder = borderImg;
+
+            // Inner dark backdrop supaya bingkai oranye terlihat sebagai outline luar
+            var innerBgObj = new GameObject("InnerBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            innerBgObj.transform.SetParent(slotRoot.transform, false);
+            var innerBgRect = innerBgObj.GetComponent<RectTransform>();
+            innerBgRect.anchorMin = Vector2.zero;
+            innerBgRect.anchorMax = Vector2.one;
+            innerBgRect.sizeDelta = Vector2.zero;
+            innerBgObj.GetComponent<Image>().color = new Color(0.12f, 0.13f, 0.17f, 0.94f);
+
+            // Item Icon Image
+            var iconObj = new GameObject("ItemIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            iconObj.transform.SetParent(slotRoot.transform, false);
+            var iconRect = iconObj.GetComponent<RectTransform>();
+            iconRect.anchorMin = Vector2.zero;
+            iconRect.anchorMax = Vector2.one;
+            iconRect.offsetMin = new Vector2(6f, 6f);
+            iconRect.offsetMax = new Vector2(-6f, -6f);
+            var iconImg = iconObj.GetComponent<Image>();
+            iconImg.preserveAspect = true;
+            iconImg.enabled = false;
+            elements.iconImage = iconImg;
 
             // Cooldown Overlay (Gelap memutar saat cooldown)
             var cdObj = new GameObject("CooldownOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -398,18 +403,18 @@ namespace Pucaci.UI
             cdImg.fillAmount = 0f;
             elements.cooldownOverlay = cdImg;
 
-            // Hotkey Badge [1], [2], [3], [4]
+            // Hotkey Badge [1], [2], [3], [4] tepat di bawah slot
             var badgeObj = new GameObject("HotkeyBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             badgeObj.transform.SetParent(slotRoot.transform, false);
             var badgeRect = badgeObj.GetComponent<RectTransform>();
-            badgeRect.anchorMin = new Vector2(0f, 1f);
-            badgeRect.anchorMax = new Vector2(0f, 1f);
-            badgeRect.pivot = new Vector2(0f, 1f);
-            badgeRect.anchoredPosition = new Vector2(4f, -4f);
-            badgeRect.sizeDelta = new Vector2(24f, 24f);
+            badgeRect.anchorMin = new Vector2(0.5f, 0f);
+            badgeRect.anchorMax = new Vector2(0.5f, 0f);
+            badgeRect.pivot = new Vector2(0.5f, 1f);
+            badgeRect.anchoredPosition = new Vector2(0f, -6f);
+            badgeRect.sizeDelta = new Vector2(22f, 20f);
 
             var badgeImg = badgeObj.GetComponent<Image>();
-            badgeImg.color = new Color(0.22f, 0.24f, 0.30f, 0.95f);
+            badgeImg.color = new Color(0.12f, 0.13f, 0.16f, 0.95f);
 
             var badgeTextObj = new GameObject("BadgeText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             badgeTextObj.transform.SetParent(badgeObj.transform, false);
@@ -459,8 +464,15 @@ namespace Pucaci.UI
 
                 if (item != ItemType.None)
                 {
+                    Sprite iconSprite = GetItemIconSprite(item);
+                    if (elements.iconImage != null)
+                    {
+                        elements.iconImage.sprite = iconSprite;
+                        elements.iconImage.enabled = iconSprite != null;
+                    }
+
                     var cfg = ItemConfig.GetDefaultConfig(item);
-                    elements.itemNameText.text = cfg.itemName;
+                    elements.itemNameText.text = (iconSprite == null) ? cfg.itemName : string.Empty;
                     elements.itemNameText.color = Color.white;
 
                     float cdNorm = targetInventory.GetCooldownNormalized(item);
@@ -471,8 +483,12 @@ namespace Pucaci.UI
                 }
                 else
                 {
-                    elements.itemNameText.text = "- Kosong -";
-                    elements.itemNameText.color = new Color(0.5f, 0.5f, 0.5f, 0.6f);
+                    if (elements.iconImage != null)
+                    {
+                        elements.iconImage.sprite = null;
+                        elements.iconImage.enabled = false;
+                    }
+                    elements.itemNameText.text = string.Empty;
                     if (elements.cooldownOverlay != null)
                     {
                         elements.cooldownOverlay.fillAmount = 0f;
@@ -487,9 +503,32 @@ namespace Pucaci.UI
 
                 if (elements.background != null)
                 {
-                    elements.background.color = isEquipped ? new Color(0.28f, 0.24f, 0.10f, 0.98f) : new Color(0.12f, 0.12f, 0.16f, 0.88f);
+                    elements.background.color = isEquipped ? new Color(0.95f, 0.44f, 0.10f, 1.0f) : new Color(0.11f, 0.12f, 0.15f, 0.90f);
                 }
             }
+        }
+
+        private Sprite GetItemIconSprite(ItemType item)
+        {
+            if (itemIconCache.TryGetValue(item, out var cached) && cached != null)
+            {
+                return cached;
+            }
+
+            string iconName = item switch
+            {
+                ItemType.Flashlight => "Icon_Senter",
+                ItemType.Keris => "Icon_Keris",
+                ItemType.Kentongan => "Icon_Kentongan",
+                ItemType.Totem => "Icon_Totem",
+                ItemType.Tulup => "Icon_Tulup",
+                _ => null
+            };
+            if (string.IsNullOrEmpty(iconName)) return null;
+
+            Sprite sp = Resources.Load<Sprite>($"UI/Icons/{iconName}");
+            itemIconCache[item] = sp;
+            return sp;
         }
 
         public void ShowToastFeedback(string msg)

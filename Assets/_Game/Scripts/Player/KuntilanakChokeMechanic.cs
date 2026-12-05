@@ -56,15 +56,14 @@ namespace Pucaci.Player
         public bool IsOnCooldown => chokeCooldownTimer > 0.01f;
         public float CooldownNormalized => chokeCooldown > 0f ? Mathf.Clamp01(chokeCooldownTimer / chokeCooldown) : 0f;
 
-        public float ChokeTimer => (isBeingChoked && activeAttacker != null)
-            ? (activeAttacker.GetComponent<KuntilanakChokeMechanic>()?.ChokeTimer ?? chokeTimer)
-            : chokeTimer;
+        public float ChokeTimer => isBeingChoked ? victimChokeElapsed : chokeTimer;
         public float ChokeProgress => maxChokeDuration > 0f ? Mathf.Clamp01(ChokeTimer / maxChokeDuration) : 0f;
         public float RemainingChokeTime => Mathf.Max(0f, maxChokeDuration - ChokeTimer);
 
         public PlayerCharacterController CurrentAimTarget => aimTarget;
 
         private float chokeTimer = 0.0f;
+        private float victimChokeElapsed = 0.0f;
         private float chokeCooldownTimer = 0.0f;
         private PlayerCharacterController pcc;
         private PlayerCharacterController PCC => pcc != null ? pcc : (pcc = GetComponent<PlayerCharacterController>());
@@ -168,6 +167,8 @@ namespace Pucaci.Player
             // 1. Jika sedang dicekik oleh Kuntilanak: kunci pergerakan dan posisikan korban melayang di depan tangan Kuntilanak
             if (isBeingChoked)
             {
+                victimChokeElapsed += Time.deltaTime;
+
                 // Jika attacker sudah hilang, mati, atau tidak sedang mencekik lagi -> lepaskan seketika!
                 if (activeAttacker == null || activeAttacker.IsDead)
                 {
@@ -224,6 +225,11 @@ namespace Pucaci.Player
                     transform.position = Vector3.Lerp(transform.position, targetPos, Time.deltaTime * 12f);
                 }
                 return;
+            }
+
+            else
+            {
+                victimChokeElapsed = 0f;
             }
 
             // 2. Logika hanya berjalan jika karakter aktif adalah Kuntilanak (berdasarkan Role atau Model)
@@ -422,6 +428,14 @@ namespace Pucaci.Player
         [Command]
         private void CmdStartChoke(uint victimId)
         {
+            var roleMgr = GetComponent<PlayerRoleManager>();
+            bool isKunti = (roleMgr != null && roleMgr.IsKuntilanakForm) ||
+                           (ModelMgr != null && ModelMgr.ActiveCharacterType == CharacterType.Kuntilanak);
+            if (!isKunti)
+            {
+                return;
+            }
+
             if (NetworkServer.spawned.TryGetValue(victimId, out var victimCheckIdentity))
             {
                 var victimInv = victimCheckIdentity.GetComponent<Pucaci.Inventory.PlayerInventory>();
@@ -857,6 +871,44 @@ namespace Pucaci.Player
             chokeCooldownTimer = 0f;
         }
 
+        /// <summary>
+        /// Dipanggil saat hantu terkena serangan Keris: batalkan cekikan aktif (jika ada) dan kunci kemampuan cekik selama beberapa detik.
+        /// </summary>
+        public void ApplyKerisChokeLock(float duration = 4.0f)
+        {
+            if (duration <= 0f) return;
+
+            if (NetworkServer.active)
+            {
+                if (isChoking || syncIsChoking)
+                {
+                    StopChokingServerInternal("interrupted by keris");
+                }
+                chokeCooldownTimer = Mathf.Max(chokeCooldownTimer, duration);
+                RpcApplyKerisChokeLock(duration);
+            }
+            else
+            {
+                if (isChoking)
+                {
+                    StopChokingInternal("interrupted by keris");
+                }
+                chokeCooldownTimer = Mathf.Max(chokeCooldownTimer, duration);
+            }
+        }
+
+        [ClientRpc]
+        private void RpcApplyKerisChokeLock(float duration)
+        {
+            if (isChoking)
+            {
+                isChoking = false;
+                chokeTimer = 0f;
+                PlayChokeAudio(false);
+            }
+            chokeCooldownTimer = Mathf.Max(chokeCooldownTimer, duration);
+        }
+
         public void SetBeingChoked(bool state, PlayerCharacterController choker)
         {
             var myHealth = GetComponent<PlayerHealth>();
@@ -869,6 +921,10 @@ namespace Pucaci.Player
                 choker = null;
             }
 
+            if (!state || !isBeingChoked)
+            {
+                victimChokeElapsed = 0f;
+            }
             isBeingChoked = state;
             activeAttacker = state ? choker : null;
 

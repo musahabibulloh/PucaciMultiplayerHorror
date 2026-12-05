@@ -172,6 +172,12 @@ namespace Pucaci.Network
                 Pucaci.UI.StaminaUI.Instance.SetTarget(characterController);
             }
 
+            // Daftarkan ke HealthUI jika ada
+            if (Pucaci.UI.HealthUI.Instance != null && TryGetComponent<Pucaci.Player.PlayerHealth>(out var localHealth))
+            {
+                Pucaci.UI.HealthUI.Instance.SetTarget(localHealth);
+            }
+
             // Inisialisasi PlayerInventoryUI untuk pemain lokal jika belum ada di scene
             if (FindObjectOfType<Pucaci.UI.PlayerInventoryUI>() == null)
             {
@@ -180,13 +186,29 @@ namespace Pucaci.Network
                 var inv = GetComponent<Pucaci.Inventory.PlayerInventory>();
                 if (inv != null) ui.SetTargetInventory(inv);
             }
+
+            // Pastikan ChokeHUDUI selalu aktif untuk efek layar gelap saat dicekik & flash merah serangan
+            if (FindObjectOfType<Pucaci.UI.ChokeHUDUI>() == null)
+            {
+                Canvas hudCanvas = FindObjectOfType<Canvas>();
+                if (hudCanvas != null)
+                {
+                    var chokeHudObj = new GameObject("ChokeHUDUI", typeof(RectTransform), typeof(CanvasGroup));
+                    chokeHudObj.transform.SetParent(hudCanvas.transform, false);
+                    chokeHudObj.AddComponent<Pucaci.UI.ChokeHUDUI>();
+                }
+            }
         }
 
         private void HandleLocalPlayerDeath()
         {
             if (isLocalPlayer && spectatorController != null)
             {
-                spectatorController.StartSpectating();
+                var rm = GetComponent<Pucaci.Player.PlayerRoleManager>();
+                if (rm == null || !rm.IsImpostor)
+                {
+                    spectatorController.StartSpectating();
+                }
             }
         }
 
@@ -371,9 +393,15 @@ namespace Pucaci.Network
 
         private void LateUpdate()
         {
-            // Pastikan label nama pemain lain selalu menghadap kamera aktif
             bool isLocal = false;
             try { isLocal = isLocalPlayer; } catch { isLocal = true; }
+
+            if (!isLocal && characterController != null)
+            {
+                characterController.LockRemoteModelAndHipsLateUpdate();
+            }
+
+            // Pastikan label nama pemain lain selalu menghadap kamera aktif
             bool matchStarted = (PucaciNetworkManager.singleton != null && PucaciNetworkManager.singleton.IsMatchStarted);
             bool isOffline = (!NetworkClient.active && !NetworkServer.active);
 

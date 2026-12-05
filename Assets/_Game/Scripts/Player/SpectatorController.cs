@@ -297,10 +297,20 @@ namespace Pucaci.Player
 
             GUI.Label(new Rect(bannerX, bannerY + 28f, bannerWidth, 28f), targetName, nameStyle);
 
-            // Instruksi ganti target
-            string instruction = (alivePlayers.Count > 1)
-                ? "[A / D] atau [Klik Mouse] untuk ganti pemain  •  [Spasi] Berikutnya"
-                : "Menunggu permainan berakhir...";
+            // Instruksi ganti target atau info respawn hantu
+            var localHealth = GetComponent<PlayerHealth>();
+            float respawnRemaining = localHealth != null ? localHealth.GhostRespawnRemainingSeconds : 0f;
+            string instruction;
+            if (respawnRemaining > 0f)
+            {
+                instruction = $"Hantu akan respawn dalam {Mathf.CeilToInt(respawnRemaining)} detik...";
+            }
+            else
+            {
+                instruction = (alivePlayers.Count > 1)
+                    ? "[A / D] atau [Klik Mouse] untuk ganti pemain  •  [Spasi] Berikutnya"
+                    : "Menunggu permainan berakhir...";
+            }
             GUI.Label(new Rect(bannerX, bannerY + 58f, bannerWidth, 20f), instruction, instructionStyle);
         }
 

@@ -3996,7 +3996,7 @@ MonoBehaviour:
   syncPosition: 1
   syncRotation: 1
   syncScale: 0
-  onlySyncOnChange: 1
+  onlySyncOnChange: 0
   compressRotation: 1
   interpolatePosition: 1
   interpolateRotation: 1
@@ -4464,6 +4464,7 @@ MonoBehaviour:
   syncMode: 0
   syncInterval: 0
   characterConfig: {fileID: 0}
+  kerisSlashVfxPrefab: {fileID: 6954075928385039833, guid: 0d8d9fcf8fd832448990863c7be620ab, type: 3}
   audioSource: {fileID: 0}
 --- !u!114 &-3839252497727902430
 MonoBehaviour:

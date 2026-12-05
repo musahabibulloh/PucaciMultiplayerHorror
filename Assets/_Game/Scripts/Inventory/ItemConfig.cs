@@ -66,8 +66,8 @@ namespace Pucaci.Inventory
                     config.itemName = "Keris Pusaka";
                     config.itemDescription = "Senjata pusaka jarak dekat. Melukai hantu saat berwujud padat (tidak berkhasiat saat hantu menghilang).";
                     config.cooldown = 0.28f;
-                    config.range = 2.4f;
-                    config.damage = 35f;
+                    config.range = 3.8f;
+                    config.damage = 20f;
                     break;
 
                 case ItemType.Totem:

@@ -12,6 +12,10 @@ namespace Pucaci.Player
     [DisallowMultipleComponent]
     public class GhostVisionController : NetworkBehaviour
     {
+        [Header("Debug / Preview Mode")]
+        [Tooltip("Jika aktif, biarkan langit & pencahayaan pagi dari scene (tidak ditimpa ke malam)")]
+        [SerializeField] private bool useMorningPreview = false;
+
         [Header("Transition Settings")]
         [Tooltip("Kecepatan transisi penglihatan saat bertransformasi")]
         [SerializeField] private float transitionSpeed = 3.5f;
@@ -40,6 +44,14 @@ namespace Pucaci.Player
         [SerializeField] private float humanAmbientIntensity = 0.5f;
         [SerializeField] private Color humanFogColor = new Color(0.015f, 0.022f, 0.045f);
         [SerializeField] private float humanFogDensity = 0.012f;
+
+        [Header("Ghost Dark Night Settings (Kuntilanak Sebelum 1 Menit Terakhir)")]
+        [SerializeField] private float ghostLockedSunIntensity = 0.015f;
+        [SerializeField] private Color ghostLockedSkyAmbient = new Color(0.010f, 0.014f, 0.026f);
+        [SerializeField] private Color ghostLockedEquatorAmbient = new Color(0.005f, 0.007f, 0.014f);
+        [SerializeField] private Color ghostLockedGroundAmbient = new Color(0.002f, 0.003f, 0.006f);
+        [SerializeField] private float ghostLockedAmbientIntensity = 0.12f;
+        [SerializeField] private float ghostLockedFogDensity = 0.038f;
 
         // Referensi internal
         private Light directionalSun;
@@ -73,7 +85,7 @@ namespace Pucaci.Player
             {
                 isGhostActive = CheckIsGhost();
                 prevGhostActive = isGhostActive;
-                currentWeight = isGhostActive ? 1.0f : 0.0f;
+                currentWeight = ShouldUseBrightGhostVision() ? 1.0f : 0.0f;
                 ApplyVisionState(currentWeight, true);
             }
         }
@@ -96,7 +108,7 @@ namespace Pucaci.Player
 
             isGhostActive = CheckIsGhost();
             prevGhostActive = isGhostActive;
-            currentWeight = isGhostActive ? 1.0f : 0.0f;
+            currentWeight = ShouldUseBrightGhostVision() ? 1.0f : 0.0f;
             ApplyVisionState(currentWeight, true);
         }
 
@@ -163,11 +175,19 @@ namespace Pucaci.Player
                 prevGhostActive = isGhostActive;
             }
 
-            // Transisi halus bobot penglihatan (0 = Malam, 1 = Siang)
-            float targetWeight = isGhostActive ? 1.0f : 0.0f;
+            // Pandangan Kuntilanak gelap di awal, baru menjadi terang saat sisa waktu permainan <= 60 detik (1 menit terakhir)
+            float targetWeight = ShouldUseBrightGhostVision() ? 1.0f : 0.0f;
             currentWeight = Mathf.MoveTowards(currentWeight, targetWeight, Time.deltaTime * transitionSpeed);
 
             ApplyVisionState(currentWeight, false);
+        }
+
+        private bool ShouldUseBrightGhostVision()
+        {
+            if (!isGhostActive) return false;
+            var mgr = Pucaci.Gameplay.SesajenManager.Instance;
+            if (mgr == null) return false;
+            return mgr.IsMatchTimerRunning && mgr.RemainingMatchSeconds <= 60f;
         }
 
         private void OnGhostModeToggled(bool isGhost)
@@ -186,26 +206,39 @@ namespace Pucaci.Player
 
         private void ApplyVisionState(float weight, bool instant)
         {
+            if (useMorningPreview)
+            {
+                return;
+            }
+
             ResolveSunLight();
+
+            bool useExtraDarkGhost = isGhostActive && !ShouldUseBrightGhostVision();
+            float baseSunIntensity = useExtraDarkGhost ? ghostLockedSunIntensity : humanSunIntensity;
+            Color baseSky = useExtraDarkGhost ? ghostLockedSkyAmbient : humanSkyAmbient;
+            Color baseEquator = useExtraDarkGhost ? ghostLockedEquatorAmbient : humanEquatorAmbient;
+            Color baseGround = useExtraDarkGhost ? ghostLockedGroundAmbient : humanGroundAmbient;
+            float baseAmbientInt = useExtraDarkGhost ? ghostLockedAmbientIntensity : humanAmbientIntensity;
+            float baseFogDensity = useExtraDarkGhost ? ghostLockedFogDensity : humanFogDensity;
 
             // 1. Cahaya Rembulan (Directional Light global di langit malam)
             if (directionalSun != null)
             {
-                directionalSun.intensity = Mathf.Lerp(humanSunIntensity, ghostSunIntensity, weight);
+                directionalSun.intensity = Mathf.Lerp(baseSunIntensity, ghostSunIntensity, weight);
                 directionalSun.color = Color.Lerp(humanSunColor, ghostSunColor, weight);
             }
 
             // 2. Ambient Lighting Global (Malam temaram vs Penglihatan jelas malam)
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(humanSkyAmbient, ghostSkyAmbient, weight);
-            RenderSettings.ambientEquatorColor = Color.Lerp(humanEquatorAmbient, ghostEquatorAmbient, weight);
-            RenderSettings.ambientGroundColor = Color.Lerp(humanGroundAmbient, ghostGroundAmbient, weight);
-            RenderSettings.ambientIntensity = Mathf.Lerp(humanAmbientIntensity, ghostAmbientIntensity, weight);
+            RenderSettings.ambientSkyColor = Color.Lerp(baseSky, ghostSkyAmbient, weight);
+            RenderSettings.ambientEquatorColor = Color.Lerp(baseEquator, ghostEquatorAmbient, weight);
+            RenderSettings.ambientGroundColor = Color.Lerp(baseGround, ghostGroundAmbient, weight);
+            RenderSettings.ambientIntensity = Mathf.Lerp(baseAmbientInt, ghostAmbientIntensity, weight);
 
-            // 3. Kabut Malam (Fog - tebal saat manusia, menipis saat hantu)
+            // 3. Kabut Malam (Fog - tebal saat manusia/hantu sebelum 1 menit terakhir, menipis saat 1 menit terakhir)
             RenderSettings.fog = true;
             RenderSettings.fogColor = Color.Lerp(humanFogColor, ghostFogColor, weight);
-            RenderSettings.fogDensity = Mathf.Lerp(humanFogDensity, ghostFogDensity, weight);
+            RenderSettings.fogDensity = Mathf.Lerp(baseFogDensity, ghostFogDensity, weight);
 
             // 4. Skybox: Tetap Malam (Mat_Skybox_Night) untuk kedua mode
             if (nightSkyboxMaterial != null && RenderSettings.skybox != nightSkyboxMaterial)

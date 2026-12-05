@@ -74,10 +74,107 @@ namespace Pucaci.UI
             if (mainCanvasGroup == null) mainCanvasGroup = GetComponent<CanvasGroup>();
             if (mainCanvasGroup != null) mainCanvasGroup.alpha = 0f;
 
+            ApplyBottomLeftIconLayout();
+        }
+
+        private void ApplyBottomLeftIconLayout()
+        {
             var rt = GetComponent<RectTransform>();
-            if (rt != null && rt.anchoredPosition.y < 72f)
+            if (rt != null)
             {
-                rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, 72f);
+                rt.anchorMin = new Vector2(0f, 0f);
+                rt.anchorMax = new Vector2(0f, 0f);
+                rt.pivot = new Vector2(0f, 0f);
+                rt.anchoredPosition = new Vector2(272f, 44f);
+                rt.sizeDelta = new Vector2(360f, 96f);
+            }
+
+            var bgImg = GetComponent<Image>();
+            if (bgImg != null) bgImg.enabled = false;
+
+            // Sembunyikan header teks besar agar tampilan bersih seperti referensi
+            if (hudHeaderTitle != null) hudHeaderTitle.gameObject.SetActive(false);
+            if (disguiseSubInfo != null) disguiseSubInfo.gameObject.SetActive(false);
+
+            ConfigureCardVisual(vanishCard, "UI/Icons/Icon_WujudGaib", "F");
+            ConfigureCardVisual(chokeCard, "UI/Icons/Icon_Cekik", "M1/E");
+            ConfigureCardVisual(disguiseCard, "UI/Icons/Icon_WujudKuntilanak", "T/5");
+            ConfigureCardVisual(sabotageCard, "UI/Icons/Icon_Sabotase", "Q");
+        }
+
+        private void ConfigureCardVisual(SkillCardUI card, string resourcePath, string keyLabel)
+        {
+            if (card == null || card.rootObject == null) return;
+
+            if (card.cardRect != null)
+            {
+                card.cardRect.anchorMin = new Vector2(0f, 0.5f);
+                card.cardRect.anchorMax = new Vector2(0f, 0.5f);
+                card.cardRect.pivot = new Vector2(0f, 0.5f);
+                card.cardRect.sizeDelta = new Vector2(76f, 76f);
+            }
+
+            if (card.titleText != null) card.titleText.gameObject.SetActive(false);
+            if (card.statusText != null) card.statusText.gameObject.SetActive(false);
+
+            if (card.keyBadgeText != null)
+            {
+                card.keyBadgeText.text = keyLabel;
+                card.keyBadgeText.fontSize = 13f;
+                card.keyBadgeText.alignment = TextAlignmentOptions.Center;
+
+                var badgeParent = card.keyBadgeText.transform.parent as RectTransform;
+                if (badgeParent != null && badgeParent.gameObject != card.rootObject)
+                {
+                    badgeParent.anchorMin = new Vector2(0.5f, 0f);
+                    badgeParent.anchorMax = new Vector2(0.5f, 0f);
+                    badgeParent.pivot = new Vector2(0.5f, 1f);
+                    badgeParent.anchoredPosition = new Vector2(0f, -6f);
+                    badgeParent.sizeDelta = new Vector2(64f, 20f);
+                    var badgeImg = badgeParent.GetComponent<Image>();
+                    if (badgeImg != null) badgeImg.color = new Color(0.10f, 0.11f, 0.14f, 0.90f);
+                }
+                else
+                {
+                    var krt = card.keyBadgeText.rectTransform;
+                    krt.anchorMin = new Vector2(0.5f, 0f);
+                    krt.anchorMax = new Vector2(0.5f, 0f);
+                    krt.pivot = new Vector2(0.5f, 1f);
+                    krt.anchoredPosition = new Vector2(0f, -6f);
+                    krt.sizeDelta = new Vector2(72f, 20f);
+                }
+            }
+
+            if (card.timerText != null)
+            {
+                card.timerText.alignment = TextAlignmentOptions.Center;
+                card.timerText.fontSize = 18f;
+                var trt = card.timerText.rectTransform;
+                trt.anchorMin = Vector2.zero;
+                trt.anchorMax = Vector2.one;
+                trt.sizeDelta = Vector2.zero;
+                trt.anchoredPosition = Vector2.zero;
+            }
+
+            Sprite sp = Resources.Load<Sprite>(resourcePath);
+            if (sp != null)
+            {
+                if (card.iconImage == null)
+                {
+                    var iconObj = new GameObject("SkillIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                    iconObj.transform.SetParent(card.rootObject.transform, false);
+                    iconObj.transform.SetSiblingIndex(1);
+                    var irt = iconObj.GetComponent<RectTransform>();
+                    irt.anchorMin = Vector2.zero;
+                    irt.anchorMax = Vector2.one;
+                    irt.offsetMin = new Vector2(4f, 4f);
+                    irt.offsetMax = new Vector2(-4f, -4f);
+                    card.iconImage = iconObj.GetComponent<Image>();
+                }
+                card.iconImage.sprite = sp;
+                card.iconImage.preserveAspect = true;
+                card.iconImage.color = Color.white;
+                card.iconImage.enabled = true;
             }
         }
 
@@ -200,21 +297,14 @@ namespace Pucaci.UI
             }
 
             var hudRt = GetComponent<RectTransform>();
-            if (sabotageEnabled)
-            {
-                if (hudRt != null) hudRt.sizeDelta = new Vector2(516f, hudRt.sizeDelta.y);
-                if (vanishCard.cardRect != null) vanishCard.cardRect.anchoredPosition = new Vector2(-62f, 0f);
-                if (chokeCard.cardRect != null) chokeCard.cardRect.anchoredPosition = new Vector2(62f, 0f);
-                if (disguiseCard.cardRect != null) disguiseCard.cardRect.anchoredPosition = new Vector2(186f, 0f);
-            }
-            else
-            {
-                if (hudRt != null) hudRt.sizeDelta = new Vector2(392f, hudRt.sizeDelta.y);
-                if (vanishCard.cardRect != null) vanishCard.cardRect.anchoredPosition = new Vector2(-124f, 0f);
-                if (chokeCard.cardRect != null) chokeCard.cardRect.anchoredPosition = new Vector2(0f, 0f);
-                if (disguiseCard.cardRect != null) disguiseCard.cardRect.anchoredPosition = new Vector2(124f, 0f);
-                return;
-            }
+            float x = 0f;
+            float step = 88f;
+            if (vanishCard.cardRect != null) { vanishCard.cardRect.anchoredPosition = new Vector2(x, 0f); x += step; }
+            if (chokeCard.cardRect != null) { chokeCard.cardRect.anchoredPosition = new Vector2(x, 0f); x += step; }
+            if (disguiseCard.cardRect != null) { disguiseCard.cardRect.anchoredPosition = new Vector2(x, 0f); x += step; }
+            if (sabotageEnabled && sabotageCard.cardRect != null) { sabotageCard.cardRect.anchoredPosition = new Vector2(x, 0f); x += step; }
+            if (hudRt != null) hudRt.sizeDelta = new Vector2(Mathf.Max(260f, x), hudRt.sizeDelta.y);
+            if (!sabotageEnabled) return;
 
             var vlm = VillageLightManager.Instance;
             if (vlm == null) return;
@@ -358,11 +448,23 @@ namespace Pucaci.UI
             if (disguiseCard.rootObject == null) return;
             if (roleManager == null) return;
 
+            float lockRem = roleManager.GhostFormUnlockRemaining;
             float cdRem = roleManager.TransformCooldownRemaining;
+            bool isLocked = lockRem > 0.05f;
             bool onCd = cdRem > 0.05f;
             bool isKunti = roleManager.IsKuntilanakForm;
 
-            if (onCd)
+            if (isLocked)
+            {
+                float maxLock = Pucaci.Gameplay.SesajenManager.Instance != null
+                    ? Mathf.Max(1f, Pucaci.Gameplay.SesajenManager.Instance.GhostUnlockDelaySeconds)
+                    : 40f;
+                float fill = Mathf.Clamp01(lockRem / maxLock);
+                SetCardState(disguiseCard, true, false, borderDim, cardBgCooldown,
+                    fill, "TERKUNCI", $"{Mathf.CeilToInt(lockRem)}s", "<color=#FF5555>BELUM TERBUKA</color>");
+                ResetScale(disguiseCard.cardRect);
+            }
+            else if (onCd)
             {
                 float fill = Mathf.Clamp01(cdRem / 2.0f);
                 SetCardState(disguiseCard, true, false, borderDim, cardBgCooldown,
@@ -432,7 +534,9 @@ namespace Pucaci.UI
 
             if (card.timerText != null)
             {
-                card.timerText.text = timer;
+                bool showTimer = cooldownFill > 0.01f ||
+                    (isActiveNow && timer.EndsWith("s"));
+                card.timerText.text = showTimer ? timer : string.Empty;
                 if (cooldownFill > 0.01f)
                 {
                     card.timerText.color = cooldownTextColor;

@@ -80,6 +80,43 @@ namespace Pucaci.UI
             }
         }
 
+        private void Update()
+        {
+            if (!Application.isPlaying) return;
+
+            bool altEnterPressed = false;
+#if ENABLE_INPUT_SYSTEM
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed) && kb.enterKey.wasPressedThisFrame)
+            {
+                altEnterPressed = true;
+            }
+#else
+            if ((Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) && Input.GetKeyDown(KeyCode.Return))
+            {
+                altEnterPressed = true;
+            }
+#endif
+            if (altEnterPressed)
+            {
+                ToggleWindowedFullscreen();
+            }
+        }
+
+        public void ToggleWindowedFullscreen()
+        {
+            SetDisplayMode(FullscreenMode == 0 ? 1 : 0);
+        }
+
+        public void SetDisplayMode(int modeIndex)
+        {
+            FullscreenMode = modeIndex == 0 ? 0 : 1;
+            PlayerPrefs.SetInt(KeyFullscreenMode, FullscreenMode);
+            PlayerPrefs.Save();
+            ApplyDisplayMode();
+            OnSettingsChanged?.Invoke();
+        }
+
         public void LoadSettings()
         {
             MasterVolume = PlayerPrefs.GetFloat(KeyMasterVol, 0.8f);
@@ -138,12 +175,43 @@ namespace Pucaci.UI
                 QualitySettings.SetQualityLevel(QualityIndex, true);
             }
 
+            ApplyDisplayMode();
+        }
+
+        public void ApplyDisplayMode()
+        {
             Resolution[] resolutions = Screen.resolutions;
-            if (ResolutionIndex >= 0 && ResolutionIndex < resolutions.Length)
+            int nativeW = Display.main != null && Display.main.systemWidth > 0 ? Display.main.systemWidth : Screen.currentResolution.width;
+            int nativeH = Display.main != null && Display.main.systemHeight > 0 ? Display.main.systemHeight : Screen.currentResolution.height;
+
+            if (FullscreenMode == 1)
             {
-                Resolution res = resolutions[ResolutionIndex];
-                FullScreenMode mode = FullscreenMode == 0 ? UnityEngine.FullScreenMode.FullScreenWindow : UnityEngine.FullScreenMode.Windowed;
-                Screen.SetResolution(res.width, res.height, mode, res.refreshRateRatio);
+                int winW = Mathf.Min(1280, Mathf.Max(800, nativeW - 120));
+                int winH = Mathf.Min(720, Mathf.Max(600, nativeH - 120));
+
+                if (ResolutionIndex >= 0 && ResolutionIndex < resolutions.Length)
+                {
+                    Resolution res = resolutions[ResolutionIndex];
+                    if (res.width < nativeW && res.height < nativeH)
+                    {
+                        winW = res.width;
+                        winH = res.height;
+                    }
+                }
+
+                Screen.SetResolution(winW, winH, FullScreenMode.Windowed);
+            }
+            else
+            {
+                if (ResolutionIndex >= 0 && ResolutionIndex < resolutions.Length)
+                {
+                    Resolution res = resolutions[ResolutionIndex];
+                    Screen.SetResolution(res.width, res.height, FullScreenMode.FullScreenWindow, res.refreshRateRatio);
+                }
+                else
+                {
+                    Screen.SetResolution(nativeW, nativeH, FullScreenMode.FullScreenWindow);
+                }
             }
         }
 

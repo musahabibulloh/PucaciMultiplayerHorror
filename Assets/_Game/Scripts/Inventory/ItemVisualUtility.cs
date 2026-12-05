@@ -63,6 +63,36 @@ namespace Pucaci.Inventory
             };
         }
 
+        public static string GetModelResourcePath(ItemType type)
+        {
+            return type switch
+            {
+                ItemType.Kentongan => "Items/Kentongan",
+                ItemType.Keris => "Items/Keris",
+                ItemType.Totem => "Items/Totem",
+                ItemType.Tulup => "Items/Tulup",
+                _ => ""
+            };
+        }
+
+        public static GameObject LoadItemModelPrefab(ItemType type)
+        {
+            string resPath = GetModelResourcePath(type);
+            if (!string.IsNullOrEmpty(resPath))
+            {
+                var resPrefab = Resources.Load<GameObject>(resPath);
+                if (resPrefab != null) return resPrefab;
+            }
+#if UNITY_EDITOR
+            string assetPath = GetModelAssetPath(type);
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                return UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            }
+#endif
+            return null;
+        }
+
         public static void ApplyPickupTransform(GameObject modelObj, ItemType type)
         {
             if (modelObj == null) return;

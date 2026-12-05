@@ -30,6 +30,8 @@ namespace Pucaci.UI
         [SerializeField] private TMP_Text centerCountdownTitle;
         [SerializeField] private TMP_Text centerCountdownNumber;
         private Coroutine pulseCoroutine;
+        private Coroutine autoHideFallbackCoroutine;
+        private Coroutine fadeOutCenterCoroutine;
 
         private PucaciNetworkManager netManager;
 
@@ -50,7 +52,10 @@ namespace Pucaci.UI
                 netManager.OnMatchStartedEvent += OnMatchStarted;
 
                 // Update tampilan awal
-                UpdateStatusUI(netManager.ConnectedPlayers.Count, netManager.TargetPlayerCount);
+                int expected = netManager.LobbySlots.Count > 0
+                    ? Mathf.Max(netManager.MinPlayersToStart, netManager.LobbySlots.Count)
+                    : netManager.MinPlayersToStart;
+                UpdateStatusUI(netManager.ConnectedPlayers.Count, expected);
 
                 if (netManager.IsMatchStarted)
                 {
@@ -107,34 +112,53 @@ namespace Pucaci.UI
                 if (centerCanvasGroup != null) centerCanvasGroup.alpha = 1f;
 
                 int seconds = Mathf.CeilToInt(remaining);
+                if (seconds <= 0)
+                {
+                    OnMatchStarted();
+                    return;
+                }
+
                 if (centerCountdownNumber != null)
                 {
-                    string colorHex = (seconds <= 2) ? "#FF2233" : ((seconds <= 3) ? "#FF7711" : "#FFCC00");
+                    string colorHex = (seconds <= 2) ? "#FF3B4E" : ((seconds <= 3) ? "#FF8C42" : "#FFD166");
                     centerCountdownNumber.text = $"<color={colorHex}>{seconds}</color>";
                 }
                 if (centerCountdownTitle != null)
                 {
-                    centerCountdownTitle.text = "<color=#00FFAA>PERMAINAN DIMULAI DALAM</color>";
+                    centerCountdownTitle.text = "PERMAINAN DIMULAI DALAM";
                 }
 
                 if (pulseCoroutine != null) StopCoroutine(pulseCoroutine);
                 pulseCoroutine = StartCoroutine(PulseCountdownRoutine());
+
+                if (seconds <= 1)
+                {
+                    if (autoHideFallbackCoroutine != null) StopCoroutine(autoHideFallbackCoroutine);
+                    autoHideFallbackCoroutine = StartCoroutine(AutoHideFallbackRoutine());
+                }
             }
+        }
+
+        private IEnumerator AutoHideFallbackRoutine()
+        {
+            yield return new WaitForSecondsRealtime(1.6f);
+            autoHideFallbackCoroutine = null;
+            OnMatchStarted();
         }
 
         private IEnumerator PulseCountdownRoutine()
         {
             if (centerCountdownNumber == null) yield break;
             Transform numTr = centerCountdownNumber.transform;
-            numTr.localScale = Vector3.one * 1.45f;
+            numTr.localScale = Vector3.one * 1.35f;
 
-            float duration = 0.45f;
+            float duration = 0.4f;
             float elapsed = 0f;
             while (elapsed < duration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float t = elapsed / duration;
-                numTr.localScale = Vector3.Lerp(Vector3.one * 1.45f, Vector3.one, Mathf.SmoothStep(0f, 1f, t));
+                numTr.localScale = Vector3.Lerp(Vector3.one * 1.35f, Vector3.one, Mathf.SmoothStep(0f, 1f, t));
                 yield return null;
             }
             numTr.localScale = Vector3.one;
@@ -142,10 +166,16 @@ namespace Pucaci.UI
 
         private void OnMatchStarted()
         {
-            StartCoroutine(FadeOutAndHideRoutine());
-            if (centerCountdownRoot != null && centerCountdownRoot.activeSelf)
+            if (autoHideFallbackCoroutine != null)
             {
-                StartCoroutine(FadeOutCenterCountdownRoutine());
+                StopCoroutine(autoHideFallbackCoroutine);
+                autoHideFallbackCoroutine = null;
+            }
+
+            StartCoroutine(FadeOutAndHideRoutine());
+            if (centerCountdownRoot != null && centerCountdownRoot.activeSelf && fadeOutCenterCoroutine == null)
+            {
+                fadeOutCenterCoroutine = StartCoroutine(FadeOutCenterCountdownRoutine());
             }
         }
 
@@ -153,34 +183,34 @@ namespace Pucaci.UI
         {
             if (centerCountdownNumber != null)
             {
-                centerCountdownNumber.text = "<color=#FF2244>MULAI!</color>";
-                centerCountdownNumber.transform.localScale = Vector3.one * 1.55f;
+                centerCountdownNumber.text = "<color=#FF3B4E>MULAI!</color>";
+                centerCountdownNumber.transform.localScale = Vector3.one * 1.4f;
             }
             if (centerCountdownTitle != null)
             {
-                centerCountdownTitle.text = "<color=#FFFFFF>WASPADA! HANTU MENYAMAR DI ANTARA KALIAN!</color>";
+                centerCountdownTitle.text = "WASPADA! HANTU MENYAMAR DI ANTARA KALIAN!";
             }
 
             float elapsed = 0f;
             while (elapsed < 0.35f)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float t = elapsed / 0.35f;
                 if (centerCountdownNumber != null)
                 {
-                    centerCountdownNumber.transform.localScale = Vector3.Lerp(Vector3.one * 1.55f, Vector3.one, t);
+                    centerCountdownNumber.transform.localScale = Vector3.Lerp(Vector3.one * 1.4f, Vector3.one, t);
                 }
                 yield return null;
             }
 
-            yield return new WaitForSeconds(0.9f);
+            yield return new WaitForSecondsRealtime(0.8f);
 
             if (centerCanvasGroup != null)
             {
                 float t = 1.0f;
                 while (t > 0f)
                 {
-                    t -= Time.deltaTime * 2.5f;
+                    t -= Time.unscaledDeltaTime * 3.0f;
                     centerCanvasGroup.alpha = Mathf.Clamp01(t);
                     yield return null;
                 }
@@ -190,6 +220,7 @@ namespace Pucaci.UI
             {
                 centerCountdownRoot.SetActive(false);
             }
+            fadeOutCenterCoroutine = null;
         }
 
         private void UpdateStatusUI(int current, int target)
@@ -354,35 +385,30 @@ namespace Pucaci.UI
             rootRect.anchorMin = new Vector2(0.5f, 0.5f);
             rootRect.anchorMax = new Vector2(0.5f, 0.5f);
             rootRect.pivot = new Vector2(0.5f, 0.5f);
-            rootRect.anchoredPosition = new Vector2(0f, 40f);
-            rootRect.sizeDelta = new Vector2(700f, 320f);
+            rootRect.anchoredPosition = new Vector2(0f, 80f);
+            rootRect.sizeDelta = new Vector2(760f, 260f);
 
             centerCanvasGroup = centerCountdownRoot.GetComponent<CanvasGroup>();
+            centerCanvasGroup.blocksRaycasts = false;
+            centerCanvasGroup.interactable = false;
 
-            // Soft dark backdrop panel
-            GameObject backdropObj = new GameObject("CountdownBackdrop", typeof(RectTransform), typeof(Image));
-            backdropObj.transform.SetParent(centerCountdownRoot.transform, false);
-            RectTransform bdRect = backdropObj.GetComponent<RectTransform>();
-            bdRect.anchorMin = new Vector2(0.5f, 0.5f);
-            bdRect.anchorMax = new Vector2(0.5f, 0.5f);
-            bdRect.sizeDelta = new Vector2(460f, 260f);
-            Image bdImg = backdropObj.GetComponent<Image>();
-            bdImg.color = new Color(0.03f, 0.05f, 0.08f, 0.78f);
-
-            // Title label
+            // Title label (clean typography without backdrop box)
             GameObject titleObj = new GameObject("CountdownTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
             titleObj.transform.SetParent(centerCountdownRoot.transform, false);
             RectTransform titleRect = titleObj.GetComponent<RectTransform>();
-            titleRect.anchorMin = new Vector2(0f, 0.68f);
+            titleRect.anchorMin = new Vector2(0f, 0.72f);
             titleRect.anchorMax = new Vector2(1f, 1f);
             titleRect.sizeDelta = Vector2.zero;
-            titleRect.anchoredPosition = new Vector2(0f, -10f);
+            titleRect.anchoredPosition = Vector2.zero;
 
             centerCountdownTitle = titleObj.GetComponent<TextMeshProUGUI>();
-            centerCountdownTitle.fontSize = 24;
+            centerCountdownTitle.fontSize = 22;
             centerCountdownTitle.fontStyle = FontStyles.Bold;
+            centerCountdownTitle.characterSpacing = 6f;
             centerCountdownTitle.alignment = TextAlignmentOptions.Center;
-            centerCountdownTitle.color = new Color(0f, 1f, 0.66f, 1f);
+            centerCountdownTitle.color = new Color(0.94f, 0.94f, 0.94f, 1f);
+            centerCountdownTitle.outlineWidth = 0.25f;
+            centerCountdownTitle.outlineColor = new Color32(0, 0, 0, 235);
             centerCountdownTitle.text = "PERMAINAN DIMULAI DALAM";
 
             // Giant Number Text (5, 4, 3...)
@@ -390,15 +416,17 @@ namespace Pucaci.UI
             numObj.transform.SetParent(centerCountdownRoot.transform, false);
             RectTransform numRect = numObj.GetComponent<RectTransform>();
             numRect.anchorMin = new Vector2(0f, 0f);
-            numRect.anchorMax = new Vector2(1f, 0.72f);
+            numRect.anchorMax = new Vector2(1f, 0.76f);
             numRect.sizeDelta = Vector2.zero;
-            numRect.anchoredPosition = new Vector2(0f, -10f);
+            numRect.anchoredPosition = Vector2.zero;
 
             centerCountdownNumber = numObj.GetComponent<TextMeshProUGUI>();
-            centerCountdownNumber.fontSize = 150;
+            centerCountdownNumber.fontSize = 148;
             centerCountdownNumber.fontStyle = FontStyles.Bold;
             centerCountdownNumber.alignment = TextAlignmentOptions.Center;
-            centerCountdownNumber.color = new Color(1f, 0.82f, 0.1f, 1f);
+            centerCountdownNumber.color = new Color(1f, 0.82f, 0.4f, 1f);
+            centerCountdownNumber.outlineWidth = 0.22f;
+            centerCountdownNumber.outlineColor = new Color32(0, 0, 0, 240);
             centerCountdownNumber.text = "5";
 
             centerCountdownRoot.SetActive(false);

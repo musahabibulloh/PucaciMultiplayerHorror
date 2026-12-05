@@ -60,7 +60,11 @@ namespace Pucaci.Player
         public int InitialDisguiseIndex => (initialDisguiseIndex >= 0) ? initialDisguiseIndex : humanDisguiseIndex;
         public CharacterType InitialHumanCharacter => (CharacterType)InitialDisguiseIndex;
         public float TransformCooldownRemaining => Mathf.Max(0f, transformCooldownTimer);
-        public bool CanTransform => IsImpostor && transformCooldownTimer <= 0.01f;
+        public float GhostFormUnlockRemaining => Pucaci.Gameplay.SesajenManager.Instance != null
+            ? Pucaci.Gameplay.SesajenManager.Instance.GhostUnlockRemainingSeconds
+            : 0f;
+        public bool IsGhostFormLocked => GhostFormUnlockRemaining > 0.05f;
+        public bool CanTransform => IsImpostor && transformCooldownTimer <= 0.01f && !IsGhostFormLocked;
 
         public event Action<PlayerRole> OnRoleAssignedEvent;
         public event Action<ImpostorForm> OnFormChangedEvent;
@@ -175,9 +179,6 @@ namespace Pucaci.Player
                 }
                 else
                 {
-                    var inv = GetComponent<Pucaci.Inventory.PlayerInventory>();
-                    if (inv != null) inv.ShowToast("Hanya Hantu yang dapat menyamar! Tekan [F1] untuk ganti Role.");
-                    Debug.Log("<color=#FFAA00>[ROLE] Anda adalah Survivor! Tekan F1 untuk beralih role ke Hantu (Impostor).</color>");
                     return;
                 }
             }
@@ -273,9 +274,31 @@ namespace Pucaci.Player
             MimicHuman(InitialDisguiseIndex);
         }
 
+        /// <summary>
+        /// Dipanggil saat hantu respawn setelah mati: paksa kembali ke wujud manusia normal tanpa cooldown/VFX.
+        /// </summary>
+        public void ForceRevertToHumanOnRespawn()
+        {
+            if (currentRole != PlayerRole.Impostor) return;
+
+            transformCooldownTimer = 0f;
+            humanDisguiseIndex = InitialDisguiseIndex;
+            currentForm = ImpostorForm.Human;
+
+            ApplyCurrentVisuals(false);
+            OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
+            OnFormChangedEvent?.Invoke(currentForm);
+        }
+
         public void TransformToKuntilanak()
         {
             if (currentForm == ImpostorForm.Kuntilanak) return;
+            if (IsGhostFormLocked)
+            {
+                int sec = Mathf.CeilToInt(GhostFormUnlockRemaining);
+                Pucaci.UI.PlayerInventoryUI.Instance?.ShowToastFeedback($"Wujud Hantu terbuka dalam {sec} detik!");
+                return;
+            }
 
             transformCooldownTimer = transformCooldown;
             currentForm = ImpostorForm.Kuntilanak;
@@ -306,6 +329,7 @@ namespace Pucaci.Player
         [Command]
         private void CmdRequestKuntilanak()
         {
+            if (IsGhostFormLocked) return;
             currentForm = ImpostorForm.Kuntilanak;
             ApplyCurrentVisuals(true);
             OnFormChangedEvent?.Invoke(currentForm);
@@ -343,6 +367,31 @@ namespace Pucaci.Player
             humanDisguiseIndex = disguiseIndex;
             initialDisguiseIndex = disguiseIndex; // Catat karakter utama dia di awal pertandingan
             currentForm = ImpostorForm.Human; // Impostor selalu mulai dalam wujud manusia (menyamar)
+
+            ApplyCurrentVisuals(false);
+            OnRoleAssignedEvent?.Invoke(currentRole);
+            OnFormChangedEvent?.Invoke(currentForm);
+            OnDisguiseChangedEvent?.Invoke((CharacterType)humanDisguiseIndex);
+
+            if (netIdentity != null && NetworkServer.active && netIdentity.netId != 0)
+            {
+                RpcSyncRoleToClient((int)role, disguiseIndex);
+            }
+        }
+
+        [ClientRpc]
+        private void RpcSyncRoleToClient(int roleInt, int disguiseIndex)
+        {
+            if (NetworkServer.active) return;
+            ApplyRoleFromNetwork((PlayerRole)roleInt, disguiseIndex);
+        }
+
+        public void ApplyRoleFromNetwork(PlayerRole role, int disguiseIndex)
+        {
+            currentRole = role;
+            humanDisguiseIndex = disguiseIndex;
+            initialDisguiseIndex = disguiseIndex;
+            currentForm = ImpostorForm.Human;
 
             ApplyCurrentVisuals(false);
             OnRoleAssignedEvent?.Invoke(currentRole);
@@ -396,15 +445,6 @@ namespace Pucaci.Player
             }
 
             modelManager.ApplyCharacter(targetIndex);
-            if (modelManager.ActiveModel != null)
-            {
-                var applier = Pucaci.Rendering.ToonOutlineApplier.ApplyTo(modelManager.ActiveModel, 3.8f);
-                if (applier != null)
-                {
-                    applier.ApplyOutline();
-                    applier.SetOutlineEnabled(true);
-                }
-            }
             if (netIdentity != null && netIdentity.isServer)
             {
                 modelManager.SetServerCharacter(targetIndex);
@@ -622,5 +662,84 @@ namespace Pucaci.Player
             clip.SetData(samples, 0);
             return clip;
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public void RequestSpawnDeveloperTestGhost(Vector3 spawnPos, Quaternion spawnRot)
+        {
+            if (NetworkClient.active && !NetworkServer.active)
+            {
+                CmdSpawnDeveloperTestGhost(spawnPos, spawnRot);
+            }
+            else
+            {
+                SpawnDeveloperTestGhostAt(spawnPos, spawnRot);
+            }
+        }
+
+        [Command]
+        private void CmdSpawnDeveloperTestGhost(Vector3 spawnPos, Quaternion spawnRot)
+        {
+            SpawnDeveloperTestGhostAt(spawnPos, spawnRot);
+        }
+
+        public static void SpawnDeveloperTestGhostAt(Vector3 spawnPos, Quaternion spawnRot)
+        {
+            GameObject prefab = null;
+            if (Pucaci.Network.PucaciNetworkManager.singleton != null)
+            {
+                prefab = Pucaci.Network.PucaciNetworkManager.singleton.playerPrefab;
+            }
+#if UNITY_EDITOR
+            if (prefab == null)
+            {
+                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Prefabs/PlayerCharacter.prefab");
+            }
+#endif
+            if (prefab == null)
+            {
+                Debug.LogWarning("[DEV KEY 8] Prefab PlayerCharacter tidak ditemukan untuk spawn hantu.");
+                return;
+            }
+
+            GameObject ghostObj = Instantiate(prefab, spawnPos, spawnRot);
+            ghostObj.name = "[DEV] TestGhost_Kuntilanak";
+
+            var roleMgr = ghostObj.GetComponent<PlayerRoleManager>();
+            if (roleMgr != null)
+            {
+                roleMgr.SetRole(PlayerRole.Impostor, 1);
+                roleMgr.TransformToKuntilanak();
+            }
+
+            if (NetworkServer.active)
+            {
+                NetworkServer.Spawn(ghostObj);
+            }
+            else
+            {
+                var ghostPcc = ghostObj.GetComponent<PlayerCharacterController>();
+                if (ghostPcc != null) ghostPcc.enabled = false;
+
+                var cam = ghostObj.GetComponentInChildren<Camera>(true);
+                if (cam != null) cam.gameObject.SetActive(false);
+
+                var listener = ghostObj.GetComponentInChildren<AudioListener>(true);
+                if (listener != null) listener.enabled = false;
+
+                var bodyCol = ghostObj.GetComponent<CapsuleCollider>();
+                if (bodyCol == null) bodyCol = ghostObj.AddComponent<CapsuleCollider>();
+                var cc = ghostObj.GetComponent<CharacterController>();
+                if (cc != null)
+                {
+                    bodyCol.height = cc.height;
+                    bodyCol.radius = cc.radius;
+                    bodyCol.center = cc.center;
+                }
+                bodyCol.enabled = true;
+            }
+
+            Debug.Log($"<color=#FF4466>[DEV KEY 8] Hantu uji coba muncul di {spawnPos}! Bisa diserang dengan Keris (respawn 20 detik setelah mati).</color>");
+        }
+#endif
     }
 }

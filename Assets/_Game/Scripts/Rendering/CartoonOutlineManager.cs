@@ -42,20 +42,6 @@ namespace Pucaci.Rendering
         [Tooltip("Ketebalan garis di layar (2.5 - 4.0 adalah standar ramping & tegas ala comic cartoon)")]
         [SerializeField] private float thickness = 3.8f;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void InitializeRuntime()
-        {
-            if (instance == null)
-            {
-                var go = new GameObject("[CartoonOutlineManager]");
-                instance = go.AddComponent<CartoonOutlineManager>();
-                if (Application.isPlaying)
-                {
-                    DontDestroyOnLoad(go);
-                }
-            }
-        }
-
         private void Awake()
         {
             if (instance != null && instance != this)
@@ -64,16 +50,15 @@ namespace Pucaci.Rendering
                 return;
             }
             instance = this;
+            outlineEnabled = false;
         }
 
         private void OnEnable()
         {
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void OnDisable()
         {
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
         }
 
         public static bool IsGameplayScene()
@@ -81,16 +66,12 @@ namespace Pucaci.Rendering
             var activeScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
             if (!activeScene.isLoaded) return false;
             string sceneName = activeScene.name.ToLower();
-            // Hanya aktif di scene gameplay (desa), JANGAN di Main Menu!
             return sceneName.Contains("gameplay") || (!sceneName.Contains("menu") && !sceneName.Contains("lobby"));
         }
 
         private void Start()
         {
-            if (IsGameplayScene())
-            {
-                AutoApplyOutlineToSceneProps();
-            }
+            outlineEnabled = false;
         }
 
         private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)

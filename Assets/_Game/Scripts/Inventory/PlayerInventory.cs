@@ -28,6 +28,7 @@ namespace Pucaci.Inventory
 
         [Header("Configuration")]
         [SerializeField] private CharacterInventoryConfig characterConfig;
+        [SerializeField] private GameObject kerisSlashVfxPrefab;
 
         [Header("Audio Feedback")]
         [SerializeField] private AudioSource audioSource;
@@ -41,6 +42,7 @@ namespace Pucaci.Inventory
 
         // Visual hand item instance
         private GameObject currentHandItemInstance;
+        private Pucaci.VFX.KerisSlashVfx activeKerisVfx;
         private Transform rightHandBone;
 
         // Cooldown tracking per item
@@ -138,9 +140,51 @@ namespace Pucaci.Inventory
             }
         }
 
+        private bool IsInGhostForm()
+        {
+            var roleMgr = GetComponent<Pucaci.Player.PlayerRoleManager>();
+            if (roleMgr != null && roleMgr.IsKuntilanakForm) return true;
+            if (modelManager != null && modelManager.ActiveCharacterType == Pucaci.Player.CharacterType.Kuntilanak) return true;
+            return false;
+        }
+
+        private bool IsOwnerDead()
+        {
+            var hp = GetComponent<Pucaci.Player.PlayerHealth>();
+            return hp != null && hp.IsDead;
+        }
+
+        public void RefreshForLifeStateChanged(bool dead)
+        {
+            if (flashlightController == null)
+            {
+                flashlightController = GetComponent<FlashlightController>();
+            }
+            if (flashlightController != null)
+            {
+                flashlightController.SetDeadState(dead);
+            }
+            RefreshHandVisual();
+        }
+
         private void HandleCharacterChanged(CharacterType newChar)
         {
-            if (equippedSlotIndex >= MaxSlots)
+            if (newChar == CharacterType.Kuntilanak || IsInGhostForm())
+            {
+                if (equippedSlotIndex != -1)
+                {
+                    if (NetworkClient.active && isLocalPlayer)
+                    {
+                        CmdEquipSlot(-1);
+                    }
+                    else if (!NetworkClient.active)
+                    {
+                        equippedSlotIndex = -1;
+                        OnEquippedChanged?.Invoke(-1);
+                    }
+                }
+            }
+            else if (equippedSlotIndex >= MaxSlots)
             {
                 equippedSlotIndex = -1;
             }
@@ -182,15 +226,55 @@ namespace Pucaci.Inventory
             if (slots.Count == 0)
             {
                 slots.Add(ItemType.Flashlight);
-                if (MaxSlots >= 2)
-                {
-                    slots.Add(ItemType.Keris);
-                }
                 equippedSlotIndex = 0;
             }
-            else if (slots.Count == 1 && slots[0] == ItemType.Flashlight && MaxSlots >= 2)
+        }
+
+        public bool HasItem(ItemType type)
+        {
+            for (int i = 0; i < slots.Count; i++)
             {
-                slots.Add(ItemType.Keris);
+                if (slots[i] == type) return true;
+            }
+            return false;
+        }
+
+        public void DropKerisOnDeath()
+        {
+            int kerisIdx = -1;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (slots[i] == ItemType.Keris)
+                {
+                    kerisIdx = i;
+                    break;
+                }
+            }
+            if (kerisIdx < 0) return;
+
+            slots.RemoveAt(kerisIdx);
+            if (equippedSlotIndex == kerisIdx)
+            {
+                equippedSlotIndex = slots.Count > 0 ? 0 : -1;
+            }
+            else if (equippedSlotIndex > kerisIdx)
+            {
+                equippedSlotIndex--;
+            }
+
+            RefreshHandVisual();
+            OnInventoryChanged?.Invoke();
+
+            if (NetworkServer.active)
+            {
+                Pucaci.Network.PucaciNetworkManager.singleton?.ServerDropKerisAt(transform.position);
+            }
+            else if (!NetworkClient.active)
+            {
+                var go = new GameObject("WorldKeris_Dropped");
+                go.transform.position = transform.position + Vector3.up * 0.25f;
+                var pickup = go.AddComponent<WorldItemPickup>();
+                pickup.ConfigureRuntimeItem(ItemType.Keris, -1);
             }
         }
 
@@ -208,6 +292,12 @@ namespace Pucaci.Inventory
 
         private void HandlePickupInput()
         {
+            if (IsOwnerDead() || IsInGhostForm())
+            {
+                Pucaci.UI.PlayerInventoryUI.Instance?.HideInteractPrompt();
+                return;
+            }
+
             WorldItemPickup nearest = null;
             float minDist = 2.6f;
 
@@ -230,10 +320,26 @@ namespace Pucaci.Inventory
 
                 if (IsKeyJustPressed(KeyCode.E, Key.E))
                 {
-                    if (IsFull)
+                    if (nearest.ItemType == ItemType.Keris && HasItem(ItemType.Keris))
+                    {
+                        ShowToast("Kamu sudah membawa Keris!");
+                        PlayFeedbackSound(false);
+                    }
+                    else if (IsFull)
                     {
                         ShowToast($"Inventory Penuh! (Maks {MaxSlots} Slot)");
                         PlayFeedbackSound(false);
+                    }
+                    else if (nearest.ManagedKerisId >= 0)
+                    {
+                        if (NetworkClient.active)
+                        {
+                            CmdPickupManagedKeris(nearest.ManagedKerisId);
+                        }
+                        else
+                        {
+                            LocalPickupWorldItem(nearest);
+                        }
                     }
                     else
                     {
@@ -357,6 +463,14 @@ namespace Pucaci.Inventory
         /// </summary>
         public void TrySelectSlot(int slotIndex)
         {
+            if (IsOwnerDead()) return;
+            if (IsInGhostForm())
+            {
+                PlayFeedbackSound(false);
+                ShowToast("Wujud hantu tidak dapat memegang item!");
+                return;
+            }
+
             int max = MaxSlots;
             if (slotIndex >= max)
             {
@@ -390,6 +504,7 @@ namespace Pucaci.Inventory
 
         private void HandleUseInput()
         {
+            if (IsOwnerDead() || IsInGhostForm()) return;
             if (equippedSlotIndex < 0 || equippedSlotIndex >= slots.Count) return;
 
             ItemType current = slots[equippedSlotIndex];
@@ -410,6 +525,11 @@ namespace Pucaci.Inventory
                 {
                     if (flashlightController == null) flashlightController = GetComponent<FlashlightController>();
                     flashlightController?.ToggleFlashlight();
+                    return;
+                }
+
+                if (pcc != null && pcc.IsLockedBySesajenInteraction())
+                {
                     return;
                 }
 
@@ -436,6 +556,7 @@ namespace Pucaci.Inventory
                     kerisComboStep = (kerisComboResetTimer > 0f) ? ((kerisComboStep % 3) + 1) : 1;
                     kerisComboResetTimer = KerisComboWindow;
                     pcc.TriggerKerisCombo(kerisComboStep);
+                    PlayKerisSlashVfx(kerisComboStep - 1);
                     if (NetworkClient.active)
                     {
                         CmdTriggerKerisCombo(kerisComboStep);
@@ -463,6 +584,18 @@ namespace Pucaci.Inventory
             {
                 itemAnimator.PlayUseAnimation(type, currentHandItemInstance, rightHandBone);
             }
+            if (type == ItemType.Keris)
+            {
+                PlayKerisSlashVfx(0);
+            }
+        }
+
+        public void PlayKerisSlashVfx(int comboIndex)
+        {
+            if (activeKerisVfx != null)
+            {
+                activeKerisVfx.Play(comboIndex);
+            }
         }
 
         [Command]
@@ -479,6 +612,7 @@ namespace Pucaci.Inventory
             {
                 pcc.TriggerKerisCombo(comboStep);
             }
+            PlayKerisSlashVfx(comboStep - 1);
         }
 
         private void ExecuteItemLocal(ItemType type, ItemConfig config, Vector3 origin, Vector3 dir)
@@ -492,12 +626,24 @@ namespace Pucaci.Inventory
 
                 case ItemType.Keris:
                     PlayProceduralSlashSFX(false);
-                    if (Physics.SphereCast(origin, 0.45f, dir, out RaycastHit hit, config.range))
+                    Vector3 offSlashDir = Vector3.ProjectOnPlane(dir, Vector3.up);
+                    if (offSlashDir.sqrMagnitude < 0.0001f) offSlashDir = transform.forward;
+                    offSlashDir.Normalize();
+                    Vector3 offlineOrigin = (transform.position + Vector3.up * 1.1f) - offSlashDir * 0.45f;
+                    RaycastHit[] offlineHits = Physics.SphereCastAll(offlineOrigin, 1.15f, offSlashDir, config.range + 0.45f);
+                    System.Array.Sort(offlineHits, (a, b) => a.distance.CompareTo(b.distance));
+                    foreach (var hit in offlineHits)
                     {
+                        if (hit.collider.transform.IsChildOf(transform)) continue;
+
                         var targetPcc = hit.collider.GetComponentInParent<PlayerCharacterController>();
                         if (targetPcc != null && targetPcc != pcc)
                         {
                             var ghostVanish = targetPcc.GetComponent<KuntilanakGhostVanish>();
+                            var roleMgr = targetPcc.GetComponent<PlayerRoleManager>();
+                            var modelMgr = targetPcc.GetComponent<CharacterModelManager>();
+                            var hp = targetPcc.GetComponent<PlayerHealth>();
+
                             if (ghostVanish != null && ghostVanish.IsGhostForm)
                             {
                                 if (audioSource != null)
@@ -505,12 +651,24 @@ namespace Pucaci.Inventory
                                     audioSource.pitch = 1.3f;
                                     audioSource.PlayOneShot(CreateEtherealWhooshClip());
                                 }
+                                break;
                             }
-                            else
+
+                            bool isFullGhostForm = (roleMgr != null && roleMgr.IsKuntilanakForm) ||
+                                                   (modelMgr != null && modelMgr.ActiveCharacterType == CharacterType.Kuntilanak);
+                            if (!isFullGhostForm)
+                            {
+                                float distXZ = Vector2.Distance(
+                                    new Vector2(transform.position.x, transform.position.z),
+                                    new Vector2(targetPcc.transform.position.x, targetPcc.transform.position.z));
+                                if (distXZ > 1.85f) continue;
+                            }
+
+                            if (hp != null && !hp.IsDead)
                             {
                                 PlayProceduralSlashSFX(true);
-                                var hp = targetPcc.GetComponent<PlayerHealth>();
-                                if (hp != null) hp.TakeDamage(config.damage);
+                                hp.TakeDamage(config.damage);
+                                break;
                             }
                         }
                     }
@@ -556,6 +714,11 @@ namespace Pucaci.Inventory
         {
             if (slotIndex < -1 || slotIndex >= slots.Count) return;
 
+            if (slotIndex >= 0 && (IsOwnerDead() || IsInGhostForm()))
+            {
+                return;
+            }
+
             if (slotIndex >= 0 && slots[slotIndex] == ItemType.None)
             {
                 return;
@@ -577,7 +740,7 @@ namespace Pucaci.Inventory
 
             slots.Add(type);
 
-            if (equippedSlotIndex == -1)
+            if (equippedSlotIndex == -1 && !IsInGhostForm())
             {
                 equippedSlotIndex = slots.Count - 1;
             }
@@ -586,9 +749,27 @@ namespace Pucaci.Inventory
         }
 
         [Command]
+        public void CmdPickupManagedKeris(int kerisId)
+        {
+            if (IsOwnerDead() || IsInGhostForm()) return;
+            if (slots.Count >= MaxSlots || HasItem(ItemType.Keris)) return;
+
+            var netMgr = Pucaci.Network.PucaciNetworkManager.singleton;
+            if (netMgr == null || !netMgr.TryServerClaimKeris(kerisId, transform.position)) return;
+
+            slots.Add(ItemType.Keris);
+            if (equippedSlotIndex == -1)
+            {
+                equippedSlotIndex = slots.Count - 1;
+            }
+            RpcPlayPickupSFX();
+        }
+
+        [Command]
         public void CmdPickupWorldItem(NetworkIdentity pickupIdentity)
         {
             if (pickupIdentity == null) return;
+            if (IsOwnerDead() || IsInGhostForm()) return;
             var pickup = pickupIdentity.GetComponent<WorldItemPickup>();
             if (pickup == null) return;
 
@@ -617,6 +798,7 @@ namespace Pucaci.Inventory
         [Command]
         public void CmdUseItem(ItemType type, Vector3 aimOrigin, Vector3 aimDir)
         {
+            if (IsOwnerDead() || IsInGhostForm()) return;
             if (!IsItemEquipped(type)) return;
 
             var config = ItemConfig.GetDefaultConfig(type);
@@ -672,11 +854,18 @@ namespace Pucaci.Inventory
         {
             float range = config.range;
             float damage = config.damage;
+            const float sweepRadius = 1.15f;
+            const float backOffset = 0.45f;
 
-            Ray ray = new Ray(aimOrigin, aimDir);
-            RaycastHit[] hits = Physics.SphereCastAll(ray, 0.45f, range);
+            Vector3 dir = Vector3.ProjectOnPlane(aimDir, Vector3.up);
+            if (dir.sqrMagnitude < 0.0001f) dir = transform.forward;
+            dir.Normalize();
+            Vector3 bodyOrigin = transform.position + Vector3.up * 1.1f;
+            Ray ray = new Ray(bodyOrigin - dir * backOffset, dir);
+            RaycastHit[] hits = Physics.SphereCastAll(ray, sweepRadius, range + backOffset);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
-            bool hitGhost = false;
+            bool hitTarget = false;
 
             foreach (var hit in hits)
             {
@@ -687,29 +876,44 @@ namespace Pucaci.Inventory
                 {
                     var ghostVanish = targetPcc.GetComponent<KuntilanakGhostVanish>();
                     var roleManager = targetPcc.GetComponent<PlayerRoleManager>();
+                    var modelManager = targetPcc.GetComponent<CharacterModelManager>();
                     var health = targetPcc.GetComponent<PlayerHealth>();
 
                     if (ghostVanish != null && ghostVanish.IsGhostForm)
                     {
-                        hitGhost = true;
+                        hitTarget = true;
                         RpcPlayKerisMissEthereal(hit.point);
                         Debug.Log("[Keris] Serangan menembus! Kuntilanak sedang berwujud arwah tembus pandang.");
                         break;
                     }
 
-                    bool isKunti = (roleManager != null && roleManager.IsKuntilanakForm) || (ghostVanish != null);
-                    if (isKunti && health != null && !health.IsDead)
+                    bool isFullGhostForm = (roleManager != null && roleManager.IsKuntilanakForm) ||
+                                           (modelManager != null && modelManager.ActiveCharacterType == CharacterType.Kuntilanak);
+                    if (!isFullGhostForm)
+                    {
+                        float distXZ = Vector2.Distance(
+                            new Vector2(transform.position.x, transform.position.z),
+                            new Vector2(targetPcc.transform.position.x, targetPcc.transform.position.z));
+                        if (distXZ > 1.85f) continue;
+                    }
+
+                    if (health != null && !health.IsDead)
                     {
                         health.TakeDamage(damage);
-                        hitGhost = true;
+                        if (roleManager != null && roleManager.IsImpostor &&
+                            targetPcc.TryGetComponent<KuntilanakChokeMechanic>(out var targetChoke))
+                        {
+                            targetChoke.ApplyKerisChokeLock(4.0f);
+                        }
+                        hitTarget = true;
                         RpcPlayKerisHit(hit.point);
-                        Debug.Log($"[Keris] Berhasil melukai Kuntilanak! Damage: {damage}");
+                        Debug.Log($"[Keris] Berhasil melukai {(isFullGhostForm ? "Hantu" : "Manusia")}! Damage: {damage}, Sisa HP: {health.CurrentHealth}/{health.MaxHealth}");
                         break;
                     }
                 }
             }
 
-            if (!hitGhost)
+            if (!hitTarget)
             {
                 RpcPlayKerisSwing();
             }
@@ -904,9 +1108,11 @@ namespace Pucaci.Inventory
             {
                 Destroy(currentHandItemInstance);
                 currentHandItemInstance = null;
+                activeKerisVfx = null;
             }
 
-            ItemType equipped = EquippedItem;
+            bool hideItem = IsInGhostForm() || IsOwnerDead();
+            ItemType equipped = hideItem ? ItemType.None : EquippedItem;
 
             if (flashlightController == null)
             {
@@ -944,9 +1150,7 @@ namespace Pucaci.Inventory
                 Mathf.Abs(parentScale.z) > 0.0001f ? 1f / parentScale.z : 1f
             );
 
-            string modelPath = ItemVisualUtility.GetModelAssetPath(type);
-#if UNITY_EDITOR
-            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            var prefab = ItemVisualUtility.LoadItemModelPrefab(type);
             if (prefab != null)
             {
                 var visual = Instantiate(prefab, itemObj.transform);
@@ -957,9 +1161,13 @@ namespace Pucaci.Inventory
                 var cols = visual.GetComponentsInChildren<Collider>();
                 foreach (var c in cols) Destroy(c);
 
+                if (type == ItemType.Keris)
+                {
+                    AttachKerisSlashVfx(itemObj.transform);
+                }
+
                 return itemObj;
             }
-#endif
             var fallback = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             fallback.transform.SetParent(itemObj.transform, false);
             fallback.transform.localScale = Vector3.one * 0.08f;
@@ -967,6 +1175,28 @@ namespace Pucaci.Inventory
             if (fCol != null) Destroy(fCol);
 
             return itemObj;
+        }
+
+        private void AttachKerisSlashVfx(Transform itemRoot)
+        {
+            GameObject vfxPrefab = kerisSlashVfxPrefab;
+            if (vfxPrefab == null)
+            {
+                vfxPrefab = Resources.Load<GameObject>("VFX/KerisSlashVFX");
+            }
+#if UNITY_EDITOR
+            if (vfxPrefab == null)
+            {
+                vfxPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/VFX/KerisSlash/Prefabs/KerisSlashVFX.prefab");
+            }
+#endif
+            if (vfxPrefab == null || itemRoot == null) return;
+
+            var vfxObj = Instantiate(vfxPrefab, itemRoot, false);
+            vfxObj.name = "KerisSlashVFX";
+            vfxObj.transform.localPosition = Vector3.zero;
+            vfxObj.transform.localRotation = Quaternion.identity;
+            activeKerisVfx = vfxObj.GetComponent<Pucaci.VFX.KerisSlashVfx>();
         }
 
         #endregion

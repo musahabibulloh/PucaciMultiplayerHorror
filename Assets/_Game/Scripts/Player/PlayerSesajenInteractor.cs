@@ -285,16 +285,8 @@ namespace Pucaci.Player
                 // IMPOSTOR
                 if (currentAimSesajen.IsDestroyed)
                 {
-                    if (isHumanForm)
-                    {
-                        // Impostor dalam wujud manusia: BISA MEMPERBAIKI SESAJEN
-                        currentMode = SesajenInteractionMode.Repair;
-                    }
-                    else
-                    {
-                        // Impostor dalam wujud Kuntilanak: DILARANG MEMPERBAIKI
-                        currentMode = SesajenInteractionMode.BlockedMustBeHuman;
-                    }
+                    // Hantu/Impostor tidak bisa memperbaiki sesajen
+                    currentMode = SesajenInteractionMode.None;
                 }
                 else
                 {

@@ -119,6 +119,7 @@ namespace Pucaci.Player
         // Status internal
         private bool isFlashlightOn;
         private bool isGhostMode = false;
+        private bool isDeadState = false;
         private bool isEquippedInHand = true;
         private bool isSuppressedBySesajen = false;
         private bool wasOnBeforeSesajenSuppression = false;
@@ -693,18 +694,39 @@ namespace Pucaci.Player
             }
         }
 
+        public void SetDeadState(bool dead)
+        {
+            isDeadState = dead;
+            if (dead)
+            {
+                SetFlashlightState(false, playSound: false);
+                if (flashlightTransform != null)
+                {
+                    flashlightTransform.gameObject.SetActive(false);
+                }
+                if (spotLight != null)
+                {
+                    spotLight.enabled = false;
+                }
+            }
+            else if (flashlightTransform != null)
+            {
+                flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode);
+            }
+        }
+
         public void SetEquippedInHand(bool equipped)
         {
             isEquippedInHand = equipped;
             if (flashlightTransform != null)
             {
-                flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode);
+                flashlightTransform.gameObject.SetActive(isEquippedInHand && !isGhostMode && !isDeadState);
             }
-            if (isEquippedInHand && !isGhostMode && !isSuppressedBySesajen)
+            if (isEquippedInHand && !isGhostMode && !isDeadState && !isSuppressedBySesajen)
             {
                 SetFlashlightState(true, playSound: true);
             }
-            else if (!isEquippedInHand)
+            else if (!isEquippedInHand || isDeadState)
             {
                 SetFlashlightState(false, playSound: false);
             }
@@ -712,13 +734,13 @@ namespace Pucaci.Player
 
         public void ToggleFlashlight()
         {
-            if (isGhostMode || isSuppressedBySesajen || !isEquippedInHand) return; // Mode hantu / sedang interaksi sesajen / senter tidak dipegang tidak mengaktifkan senter
+            if (isGhostMode || isDeadState || isSuppressedBySesajen || !isEquippedInHand) return; // Mode hantu / mati / sedang interaksi sesajen / senter tidak dipegang tidak mengaktifkan senter
             SetFlashlightState(!isFlashlightOn, playSound: true);
         }
 
         public void SetFlashlightState(bool on, bool playSound = true)
         {
-            if ((isGhostMode || !isEquippedInHand) && on) return;
+            if ((isGhostMode || isDeadState || !isEquippedInHand) && on) return;
             isFlashlightOn = on;
 
             if (spotLight != null)

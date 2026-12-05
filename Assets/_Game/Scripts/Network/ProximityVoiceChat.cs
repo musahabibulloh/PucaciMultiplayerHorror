@@ -40,12 +40,15 @@ namespace Pucaci.Network
         [Tooltip("Interval pengiriman paket suara ke server (detik, 25ms = 800 bytes per paket, aman di bawah MTU)")]
         [SerializeField] private float packetInterval = 0.025f;
 
-        [Tooltip("Tombol Push-to-Talk / Toggle Voice (Default: V)")]
+        [Tooltip("Tombol Mute / Unmute Open Mic (Default: V)")]
         [SerializeField] private KeyCode pushToTalkKey = KeyCode.V;
 
+        [Tooltip("Aktifkan Open Mic secara otomatis saat game dimulai")]
+        [SerializeField] private bool openMicByDefault = true;
+
         [Header("Audio Monitoring (Loopback / Sidetone)")]
-        [Tooltip("Mendengar suara sendiri untuk verifikasi / tes mandiri bahwa mikrofon & audio 3D berfungsi")]
-        [SerializeField] private bool loopbackSelfAudio = true;
+        [Tooltip("Mendengar suara sendiri (HARUS false agar suara tidak memantul/echo)")]
+        [SerializeField] private bool loopbackSelfAudio = false;
 
         [Header("Komponen Audio 3D")]
         [SerializeField] private AudioSource spatialAudioSource;
@@ -86,8 +89,9 @@ namespace Pucaci.Network
         private float[] sampleBuffer;
         private bool isLocalInitialized = false;
 
-        // Kontrol input cerdas (Tap to Toggle / Hold to Talk)
-        private bool isToggleActive = false;
+        // Kontrol input Open Mic / Toggle Mute
+        private bool isToggleActive = true;
+        private volatile bool isLocalPlayerCached = false;
         private float keyPressStartTime = 0f;
         private bool wasKeyPressedLastFrame = false;
 
@@ -181,8 +185,9 @@ namespace Pucaci.Network
             {
                 cachedOutputSampleRate = 48000;
             }
+            isToggleActive = openMicByDefault;
+            IsSpeaking = openMicByDefault;
             SetupSpatialAudioSource();
-            CreateOverheadIndicator();
         }
 
         private void Start()
@@ -216,15 +221,25 @@ namespace Pucaci.Network
 
         private void SetupSpatialAudioSource()
         {
+            // Gunakan child GameObject khusus agar AudioSource + OnAudioFilterRead tidak bentrok
+            // dengan AudioSource lain pada root PlayerCharacter (PlayerHealth, RoleManager, dll).
+            Transform emitterTransform = transform.Find("VoiceAudioEmitter");
+            GameObject emitterObj = emitterTransform != null ? emitterTransform.gameObject : new GameObject("VoiceAudioEmitter");
+            emitterObj.transform.SetParent(transform, false);
+            emitterObj.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+
+            spatialAudioSource = emitterObj.GetComponent<AudioSource>();
             if (spatialAudioSource == null)
             {
-                spatialAudioSource = GetComponent<AudioSource>();
+                spatialAudioSource = emitterObj.AddComponent<AudioSource>();
             }
 
-            if (spatialAudioSource == null)
+            var emitter = emitterObj.GetComponent<VoiceAudioEmitter>();
+            if (emitter == null)
             {
-                spatialAudioSource = gameObject.AddComponent<AudioSource>();
+                emitter = emitterObj.AddComponent<VoiceAudioEmitter>();
             }
+            emitter.Initialize(this);
 
             spatialAudioSource.volume = 1.0f;
             spatialAudioSource.spatialBlend = 1.0f; // 100% 3D Spasial
@@ -236,16 +251,27 @@ namespace Pucaci.Network
             spatialAudioSource.playOnAwake = false;
             spatialAudioSource.loop = true;
             spatialAudioSource.priority = 10;
-            spatialAudioSource.mute = false;
 
             if (spatialAudioSource.clip == null)
             {
                 spatialAudioSource.clip = AudioClip.Create("VoiceLoopSilent", 48000, 1, 48000, false);
             }
 
-            if (!spatialAudioSource.isPlaying)
+            if (SafeIsLocalPlayer && !loopbackSelfAudio)
             {
-                spatialAudioSource.Play();
+                spatialAudioSource.mute = true;
+                if (spatialAudioSource.isPlaying)
+                {
+                    spatialAudioSource.Stop();
+                }
+            }
+            else
+            {
+                spatialAudioSource.mute = false;
+                if (!spatialAudioSource.isPlaying)
+                {
+                    spatialAudioSource.Play();
+                }
             }
         }
 
@@ -255,16 +281,35 @@ namespace Pucaci.Network
             isLocalInitialized = true;
             LocalInstance = this;
 
+            isToggleActive = openMicByDefault;
+            IsSpeaking = openMicByDefault;
+
             if (spatialAudioSource != null)
             {
-                spatialAudioSource.mute = false;
-                if (!spatialAudioSource.isPlaying)
+                if (!loopbackSelfAudio)
                 {
-                    spatialAudioSource.Play();
+                    spatialAudioSource.mute = true;
+                    if (spatialAudioSource.isPlaying)
+                    {
+                        spatialAudioSource.Stop();
+                    }
+                }
+                else
+                {
+                    spatialAudioSource.mute = false;
+                    if (!spatialAudioSource.isPlaying)
+                    {
+                        spatialAudioSource.Play();
+                    }
                 }
             }
 
             StartMicrophoneCapture();
+
+            if (NetworkClient.active)
+            {
+                CmdSetSpeaking(IsSpeaking);
+            }
         }
 
         private void StartMicrophoneCapture()
@@ -356,6 +401,7 @@ namespace Pucaci.Network
             isVoiceStale = (Time.time - lastVoiceReceivedTime > 0.35f);
 
             bool isLocal = SafeIsLocalPlayer || (!NetworkClient.active && !NetworkServer.active);
+            isLocalPlayerCached = isLocal;
 
             if (isLocal)
             {
@@ -364,20 +410,11 @@ namespace Pucaci.Network
                     InitializeLocalVoice();
                 }
 
-                // Deteksi input tombol V secara langsung & mandiri
+                // Deteksi input tombol V untuk mute/unmute open mic
                 CheckInputState();
 
                 // Jalankan transmisi audio jika sedang berbicara
                 UpdateLocalVoiceTransmission();
-
-                // Perbarui tampilan visual overhead di atas kepala pemain
-                UpdateOverheadVisuals(IsSpeaking);
-            }
-            else
-            {
-                // Pada remote player, tampilkan logo sound jika SyncVar aktif atau paket audio masuk
-                bool isRemoteTalking = syncIsSpeaking || (Time.time - lastVoiceReceivedTime < 0.35f);
-                UpdateOverheadVisuals(isRemoteTalking);
             }
         }
 
@@ -418,21 +455,12 @@ namespace Pucaci.Network
                 isToggleActive = !isToggleActive;
             }
 
-            if (isVUp)
-            {
-                float holdDuration = Time.time - voiceKeyDownTime;
-                if (holdDuration >= 0.25f)
-                {
-                    isToggleActive = false;
-                }
-            }
-
-            // Suara aktif jika tombol V sedang ditahan atau mode toggle aktif
-            bool shouldSpeak = isVHeld || isToggleActive;
+            // Suara aktif jika Open Mic / toggle aktif
+            bool shouldSpeak = isToggleActive;
             if (IsSpeaking != shouldSpeak)
             {
                 IsSpeaking = shouldSpeak;
-                Debug.Log($"<color=#00FFAA>[ProximityVoiceChat] Status Bicara: {IsSpeaking} (Held={isVHeld}, Toggle={isToggleActive})</color>");
+                Debug.Log($"<color=#00FFAA>[ProximityVoiceChat] Status Bicara: {IsSpeaking} (Toggle={isToggleActive})</color>");
                 if (NetworkClient.active)
                 {
                     CmdSetSpeaking(IsSpeaking);
@@ -548,23 +576,22 @@ namespace Pucaci.Network
         #region Mirror Network Commands & SyncVar
         private void OnSyncSpeakingChanged(bool oldVal, bool newVal)
         {
-            UpdateOverheadVisuals(newVal);
         }
 
-        [Command(channel = Channels.Reliable)]
+        [Command(channel = Channels.Unreliable)]
         private void CmdSetSpeaking(bool speaking)
         {
             syncIsSpeaking = speaking;
         }
 
-        [Command(channel = Channels.Reliable)]
+        [Command(channel = Channels.Unreliable)]
         private void CmdSendVoice(byte[] pcmData, int sampleRate)
         {
             if (pcmData == null || pcmData.Length == 0) return;
             RpcReceiveVoice(pcmData, sampleRate);
         }
 
-        [ClientRpc(channel = Channels.Reliable, includeOwner = false)]
+        [ClientRpc(channel = Channels.Unreliable, includeOwner = false)]
         private void RpcReceiveVoice(byte[] pcmData, int sampleRate)
         {
             if (SafeIsLocalPlayer) return;
@@ -607,13 +634,11 @@ namespace Pucaci.Network
         }
 
         /// <summary>
-        /// Callback native Unity Audio Thread: Mengalirkan suara ke AudioSource secara real-time
-        /// yang kemudian diproses oleh sistem 3D Spatial Audio bawaan Unity (fading jarak & panning).
+        /// Dipanggil oleh VoiceAudioEmitter child object untuk mengalirkan suara ke AudioSource 3D secara real-time.
         /// </summary>
-        private void OnAudioFilterRead(float[] data, int channels)
+        internal void ProcessAudioFilterRead(float[] data, int channels)
         {
-            bool isLocal = SafeIsLocalPlayer || (!NetworkClient.active && !NetworkServer.active);
-            if (isLocal && !loopbackSelfAudio)
+            if (isLocalPlayerCached && !loopbackSelfAudio)
             {
                 for (int i = 0; i < data.Length; i++) data[i] = 0f;
                 return;
@@ -764,6 +789,32 @@ namespace Pucaci.Network
                 {
                     Microphone.End(activeMicDevice);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Komponen audio emitter khusus pada child GameObject agar OnAudioFilterRead
+    /// terikat secara eksklusif ke spatialAudioSource tanpa bentrok dengan AudioSource lain pada root player.
+    /// </summary>
+    public class VoiceAudioEmitter : MonoBehaviour
+    {
+        private ProximityVoiceChat owner;
+
+        public void Initialize(ProximityVoiceChat voiceChat)
+        {
+            owner = voiceChat;
+        }
+
+        private void OnAudioFilterRead(float[] data, int channels)
+        {
+            if (owner != null)
+            {
+                owner.ProcessAudioFilterRead(data, channels);
+            }
+            else
+            {
+                for (int i = 0; i < data.Length; i++) data[i] = 0f;
             }
         }
     }

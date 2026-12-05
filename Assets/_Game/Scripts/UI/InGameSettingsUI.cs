@@ -361,14 +361,22 @@ namespace Pucaci.UI
         public void CycleFullscreen(int direction)
         {
             currentFullscreenMode = (currentFullscreenMode + direction + 2) % 2;
-            FullScreenMode mode = (currentFullscreenMode == 0) ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
-            Screen.fullScreenMode = mode;
             UpdateFullscreenLabel();
 
             if (SettingsManager.Instance != null)
             {
-                SettingsManager.Instance.FullscreenMode = currentFullscreenMode;
-                SettingsManager.Instance.SaveSettings();
+                SettingsManager.Instance.SetDisplayMode(currentFullscreenMode);
+            }
+            else
+            {
+                if (currentFullscreenMode == 1)
+                {
+                    Screen.SetResolution(1280, 720, FullScreenMode.Windowed);
+                }
+                else
+                {
+                    Screen.SetResolution(Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow);
+                }
             }
         }
 

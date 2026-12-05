@@ -30,12 +30,41 @@ namespace Pucaci.Gameplay
         [SyncVar(hook = nameof(OnImpostorWonChanged))]
         private bool isImpostorWon = false;
 
+        [Header("Match Timer & Ghost Unlock")]
+        [Tooltip("Durasi maksimal permainan (detik). Jika habis sebelum sesajen hancur semua, Hantu menang.")]
+        [SerializeField] private float matchDurationSeconds = 420f;
+
+        [Tooltip("Durasi awal saat wujud hantu belum terbuka (detik). Default: 40 detik.")]
+        [SerializeField] private float ghostUnlockDelaySeconds = 40f;
+
+        [SyncVar]
+        private double matchStartClockTime = -1d;
+
+        [SyncVar]
+        private bool isTimeoutVictory = false;
+
         public int TotalSesajen => totalSesajen;
         public int DestroyedCount => destroyedCount;
         public int RemainingSesajen => Mathf.Max(0, totalSesajen - destroyedCount);
         public bool IsSurvivorWon => isSurvivorWon;
         public bool IsImpostorWon => isImpostorWon;
         public bool IsGameOver => isSurvivorWon || isImpostorWon;
+        public bool IsTimeoutVictory => isTimeoutVictory;
+        public float MatchDurationSeconds => matchDurationSeconds;
+        public float GhostUnlockDelaySeconds => ghostUnlockDelaySeconds;
+        public bool IsMatchTimerRunning => matchStartClockTime >= 0d && !IsGameOver;
+        public float RemainingMatchSeconds => matchStartClockTime < 0d
+            ? matchDurationSeconds
+            : Mathf.Max(0f, matchDurationSeconds - (float)(GetCurrentClockTime() - matchStartClockTime));
+        public float GhostUnlockRemainingSeconds => matchStartClockTime < 0d
+            ? ghostUnlockDelaySeconds
+            : Mathf.Max(0f, ghostUnlockDelaySeconds - (float)(GetCurrentClockTime() - matchStartClockTime));
+        public bool IsGhostFormUnlocked => matchStartClockTime >= 0d && GhostUnlockRemainingSeconds <= 0.01f;
+
+        private double GetCurrentClockTime()
+        {
+            return (NetworkClient.active || NetworkServer.active) ? NetworkTime.time : Time.timeAsDouble;
+        }
 
         public event Action<int, int> OnObjectiveProgressChanged; // (destroyed, total)
         public event Action OnSurvivorVictory;
@@ -58,10 +87,32 @@ namespace Pucaci.Gameplay
             }
         }
 
+        private float eliminationCheckTimer = 0f;
+
         private void Start()
         {
             FindAndRegisterAllSesajen();
             Invoke(nameof(EvaluateInitialRoles), 0.5f);
+        }
+
+        private void Update()
+        {
+            if (IsGameOver || !rolesAssigned) return;
+            if (NetworkClient.active && !NetworkServer.active) return;
+
+            if (matchStartClockTime >= 0d && RemainingMatchSeconds <= 0f)
+            {
+                isTimeoutVictory = true;
+                TriggerImpostorVictory();
+                return;
+            }
+
+            eliminationCheckTimer += Time.deltaTime;
+            if (eliminationCheckTimer >= 0.5f)
+            {
+                eliminationCheckTimer = 0f;
+                CheckSurvivorElimination();
+            }
         }
 
         public void RegisterPlayer(PlayerRoleManager player)
@@ -92,6 +143,10 @@ namespace Pucaci.Gameplay
         public void NotifyRolesAssigned()
         {
             rolesAssigned = true;
+            if (matchStartClockTime < 0d && (NetworkServer.active || !NetworkClient.active))
+            {
+                matchStartClockTime = GetCurrentClockTime();
+            }
         }
 
         private void EvaluateInitialRoles()
@@ -121,6 +176,10 @@ namespace Pucaci.Gameplay
             if (registeredPlayers.Count == 0) return;
 
             rolesAssigned = true;
+            if (matchStartClockTime < 0d)
+            {
+                matchStartClockTime = GetCurrentClockTime();
+            }
 
             // 4 Manusia Desa Pucaci: Laras (0), Pak Mamat (1), Pak Vincent (3), Rocky (4)
             List<int> humanPool = new List<int> { 0, 1, 3, 4 };
@@ -180,11 +239,35 @@ namespace Pucaci.Gameplay
             OnObjectiveProgressChanged?.Invoke(destroyedCount, totalSesajen);
         }
 
+        private int RecountDestroyedSesajen()
+        {
+            if (registeredSesajen.Count == 0)
+            {
+                var items = FindObjectsOfType<SesajenItem>(true);
+                foreach (var s in items)
+                {
+                    if (s != null && !registeredSesajen.Contains(s)) registeredSesajen.Add(s);
+                }
+                if (totalSesajen <= 0) totalSesajen = registeredSesajen.Count;
+            }
+
+            int count = 0;
+            for (int i = 0; i < registeredSesajen.Count; i++)
+            {
+                if (registeredSesajen[i] != null && registeredSesajen[i].IsDestroyed)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
         public void NotifySesajenDestroyed(SesajenItem item)
         {
             if (IsGameOver) return;
+            if (NetworkClient.active && !NetworkServer.active) return;
 
-            destroyedCount = Mathf.Min(totalSesajen, destroyedCount + 1);
+            destroyedCount = Mathf.Clamp(RecountDestroyedSesajen(), 0, Mathf.Max(totalSesajen, registeredSesajen.Count));
             OnObjectiveProgressChanged?.Invoke(destroyedCount, totalSesajen);
 
             Debug.Log($"[SESAJEN] Sesajen dihancurkan! ({destroyedCount}/{totalSesajen})");
@@ -199,8 +282,9 @@ namespace Pucaci.Gameplay
         public void NotifySesajenRepaired(SesajenItem item)
         {
             if (IsGameOver) return;
+            if (NetworkClient.active && !NetworkServer.active) return;
 
-            destroyedCount = Mathf.Max(0, destroyedCount - 1);
+            destroyedCount = Mathf.Clamp(RecountDestroyedSesajen(), 0, Mathf.Max(totalSesajen, registeredSesajen.Count));
             OnObjectiveProgressChanged?.Invoke(destroyedCount, totalSesajen);
 
             Debug.Log($"<color=#00DDFF><b>[SESAJEN] Sesajen diperbaiki oleh Impostor! Progres berkurang ({destroyedCount}/{totalSesajen})</b></color>");
@@ -209,6 +293,7 @@ namespace Pucaci.Gameplay
         public void CheckSurvivorElimination()
         {
             if (IsGameOver) return;
+            if (NetworkClient.active && !NetworkServer.active) return;
 
             int totalSurvivors = 0;
             int aliveSurvivors = 0;
@@ -243,6 +328,12 @@ namespace Pucaci.Gameplay
 
             OnSurvivorVictory?.Invoke();
             PlayVictoryFanfare();
+
+            if (NetworkServer.active)
+            {
+                RpcNotifyVictory(true);
+            }
+            Pucaci.Network.PucaciNetworkManager.singleton?.NotifyMatchEnded(true);
         }
 
         public void TriggerImpostorVictory()
@@ -254,6 +345,37 @@ namespace Pucaci.Gameplay
 
             OnImpostorVictory?.Invoke();
             PlayImpostorVictorySound();
+
+            if (NetworkServer.active)
+            {
+                RpcNotifyVictory(false);
+            }
+            Pucaci.Network.PucaciNetworkManager.singleton?.NotifyMatchEnded(false);
+        }
+
+        [ClientRpc]
+        private void RpcNotifyVictory(bool survivorWon)
+        {
+            if (NetworkServer.active) return;
+
+            if (survivorWon)
+            {
+                if (!isSurvivorWon)
+                {
+                    isSurvivorWon = true;
+                    OnSurvivorVictory?.Invoke();
+                    PlayVictoryFanfare();
+                }
+            }
+            else
+            {
+                if (!isImpostorWon)
+                {
+                    isImpostorWon = true;
+                    OnImpostorVictory?.Invoke();
+                    PlayImpostorVictorySound();
+                }
+            }
         }
 
         private void OnTotalSesajenChanged(int oldVal, int newVal)

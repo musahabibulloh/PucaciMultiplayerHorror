@@ -80,7 +80,16 @@ namespace Pucaci.UI
 
             if (fillImage != null)
             {
-                fillImage.fillAmount = currentDisplayNormalized;
+                if (fillImage.type == Image.Type.Filled && fillImage.sprite != null)
+                {
+                    fillImage.fillAmount = currentDisplayNormalized;
+                }
+                else
+                {
+                    RectTransform rt = fillImage.rectTransform;
+                    rt.anchorMin = new Vector2(0f, rt.anchorMin.y);
+                    rt.anchorMax = new Vector2(currentDisplayNormalized, rt.anchorMax.y);
+                }
 
                 // Transisi warna: Hijau -> Kuning -> Merah
                 Color barColor;

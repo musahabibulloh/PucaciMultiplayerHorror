@@ -22,6 +22,7 @@ namespace Pucaci.Network
 
         public bool IsAvailable => true;
         public string LastStatus { get; private set; } = "";
+        public string CurrentPartyCode { get; private set; } = "";
 
         public event Action<string> OnStatusChanged;
 
@@ -43,18 +44,21 @@ namespace Pucaci.Network
                 return;
             }
 
-            SetStatus("Membuat Ruangan Server (Host)...");
+            SetStatus("Membuat Party (Host)...");
             Debug.Log($"<color=#00FFAA>[PucaciMultiplayerLauncher] Memulai Host di port {defaultPort}</color>");
 
             try
             {
-                // Set transport port jika menggunakan KcpTransport
                 if (Transport.active is kcp2k.KcpTransport kcp)
                 {
                     kcp.Port = defaultPort;
                 }
 
+                string localIp = GetLocalIPAddress();
+                CurrentPartyCode = EncodePartyCode(localIp, defaultPort);
+
                 NetworkManager.singleton.StartHost();
+                SetStatus($"Party dibuat! Kode Party: {CurrentPartyCode}");
             }
             catch (Exception ex)
             {
@@ -76,8 +80,12 @@ namespace Pucaci.Network
             string targetAddress = string.IsNullOrWhiteSpace(roomCodeOrIp) ? "localhost" : roomCodeOrIp.Trim();
             ushort port = defaultPort;
 
-            // Dukungan format "IP:Port" (misal: 192.168.1.15:7777 atau tunnel.playit.gg:12345)
-            if (targetAddress.Contains(":"))
+            if (TryDecodePartyCode(targetAddress, out string decodedIp, out ushort decodedPort))
+            {
+                targetAddress = decodedIp;
+                port = decodedPort;
+            }
+            else if (targetAddress.Contains(":"))
             {
                 var parts = targetAddress.Split(':');
                 targetAddress = parts[0];
@@ -105,6 +113,43 @@ namespace Pucaci.Network
                 SetStatus($"Gagal terhubung: {ex.Message}");
                 Debug.LogError($"[PucaciMultiplayerLauncher] Gagal StartClient: {ex}");
             }
+        }
+
+        public static string EncodePartyCode(string ipv4, ushort port = 7777)
+        {
+            if (IPAddress.TryParse(ipv4, out var addr) && addr.AddressFamily == AddressFamily.InterNetwork)
+            {
+                byte[] b = addr.GetAddressBytes();
+                string hex = $"{b[0]:X2}{b[1]:X2}-{b[2]:X2}{b[3]:X2}";
+                return port == 7777 ? $"PUC-{hex}" : $"PUC-{hex}-{port}";
+            }
+            return ipv4;
+        }
+
+        public static bool TryDecodePartyCode(string code, out string ipv4, out ushort port)
+        {
+            ipv4 = null;
+            port = 7777;
+            if (string.IsNullOrWhiteSpace(code)) return false;
+
+            string clean = code.Trim().ToUpperInvariant();
+            if (!clean.StartsWith("PUC-")) return false;
+
+            string[] parts = clean.Substring(4).Split('-');
+            if (parts.Length < 2 || parts[0].Length != 4 || parts[1].Length != 4) return false;
+
+            if (!byte.TryParse(parts[0].Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out byte b0)) return false;
+            if (!byte.TryParse(parts[0].Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out byte b1)) return false;
+            if (!byte.TryParse(parts[1].Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out byte b2)) return false;
+            if (!byte.TryParse(parts[1].Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out byte b3)) return false;
+
+            if (parts.Length >= 3 && ushort.TryParse(parts[2], out ushort parsedPort))
+            {
+                port = parsedPort;
+            }
+
+            ipv4 = $"{b0}.{b1}.{b2}.{b3}";
+            return true;
         }
 
         public string GetLocalIPAddress()

@@ -82,6 +82,9 @@ namespace Pucaci.UI
 
         private readonly Stack<MenuPanel> panelHistory = new Stack<MenuPanel>();
         private MenuPanel currentPanel;
+        private GameObject playOnlineNotifObj;
+        private TMP_Text playOnlineNotifText;
+        private Coroutine playOnlineNotifCoroutine;
 
         private void Awake()
         {
@@ -115,7 +118,12 @@ namespace Pucaci.UI
             }
 
             // Bind Main Menu Buttons
-            if (playButton != null) playButton.onClick.AddListener(() => OpenPanel(mabarPanel));
+            if (playButton != null)
+            {
+                var btnTxt = playButton.GetComponentInChildren<TMP_Text>();
+                if (btnTxt != null) btnTxt.text = "PLAY ONLINE";
+                playButton.onClick.AddListener(OnPlayOnlineClicked);
+            }
             if (mabarButton != null) mabarButton.onClick.AddListener(() => OpenPanel(mabarPanel));
             if (caraBermainButton != null) caraBermainButton.onClick.AddListener(() => OpenPanel(caraBermainPanel));
             if (settingsButton != null) settingsButton.onClick.AddListener(() => OpenPanel(settingsPanel));
@@ -128,15 +136,28 @@ namespace Pucaci.UI
             if (selectKuntiCardButton != null) selectKuntiCardButton.onClick.AddListener(() => OnCharacterSelected(CharacterType.Kuntilanak));
             if (selectVincentCardButton != null) selectVincentCardButton.onClick.AddListener(() => OnCharacterSelected(CharacterType.PakVincent));
             if (selectRockyCardButton != null) selectRockyCardButton.onClick.AddListener(() => OnCharacterSelected(CharacterType.Rocky));
-            if (startPlayWithCharacterButton != null) startPlayWithCharacterButton.onClick.AddListener(OnSoloPracticeClicked);
+            if (startPlayWithCharacterButton != null) startPlayWithCharacterButton.onClick.AddListener(() => OpenPanel(mabarPanel));
             if (characterSelectBackButton != null) characterSelectBackButton.onClick.AddListener(ReturnToPreviousPanel);
 
-            // Bind Mabar Panel
+            // Bind Mabar Panel (Party Code Lobby — tanpa langsung masuk game)
             if (hostButton != null) hostButton.onClick.AddListener(OnHostClicked);
             if (joinButton != null) joinButton.onClick.AddListener(OnJoinClicked);
-            if (soloPracticeButton != null) soloPracticeButton.onClick.AddListener(OnSoloPracticeClicked);
+            if (soloPracticeButton != null) soloPracticeButton.gameObject.SetActive(false);
             if (mabarBackButton != null) mabarBackButton.onClick.AddListener(ReturnToPreviousPanel);
             if (mabarChangeCharacterButton != null) mabarChangeCharacterButton.gameObject.SetActive(false);
+
+            PartyLobbyUI.EnsureInstance();
+
+            // Jika baru selesai match dan kembali ke MainMenu dalam kondisi masih terhubung ke Party, langsung buka Party Lobby
+            if (Mirror.NetworkClient.isConnected || Mirror.NetworkServer.active)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                string code = (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl && Mirror.NetworkServer.active)
+                    ? pl.CurrentPartyCode
+                    : "";
+                PartyLobbyUI.EnsureInstance().ShowLobby(code);
+            }
 
             // Bind Other Back Buttons
             if (caraBermainBackButton != null) caraBermainBackButton.onClick.AddListener(ReturnToPreviousPanel);
@@ -158,7 +179,8 @@ namespace Pucaci.UI
                         if (mabarStatusText != null) mabarStatusText.text = msg;
                     };
                     string ip = pucaciLauncher.GetLocalIPAddress();
-                    mabarStatusText.text = $"IP Lokal Anda: <color=#FFB347><b>{ip}:7777</b></color>\n<size=13><color=#8899AA>(Bagikan ke teman untuk mabar LAN / Radmin / ZeroTier / Playit)</color></size>";
+                    string partyCode = Pucaci.Network.PucaciMultiplayerLauncher.EncodePartyCode(ip, 7777);
+                    mabarStatusText.text = $"Kode Party Anda: <color=#FFB347><b>{partyCode}</b></color>\n<size=13><color=#8899AA>(Buat Party atau masukkan Kode Party teman untuk masuk ke Lobby)</color></size>";
                 }
             }
 
@@ -340,11 +362,66 @@ namespace Pucaci.UI
         }
         #endregion
 
+        private void OnPlayOnlineClicked()
+        {
+            ShowPlayOnlineUnavailableNotice();
+        }
+
+        private void ShowPlayOnlineUnavailableNotice()
+        {
+            if (playOnlineNotifObj == null)
+            {
+                Canvas parentCanvas = GetComponentInParent<Canvas>() ?? FindObjectOfType<Canvas>();
+                if (parentCanvas == null) return;
+
+                playOnlineNotifObj = new GameObject("PlayOnlineUnavailableNotif", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                playOnlineNotifObj.transform.SetParent(parentCanvas.transform, false);
+                var rt = playOnlineNotifObj.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 0.82f);
+                rt.anchorMax = new Vector2(0.5f, 0.82f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = new Vector2(440f, 56f);
+
+                var bg = playOnlineNotifObj.GetComponent<Image>();
+                bg.color = new Color(0.10f, 0.12f, 0.18f, 0.94f);
+
+                var txtObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TMP_Text));
+                txtObj.transform.SetParent(playOnlineNotifObj.transform, false);
+                var trt = txtObj.GetComponent<RectTransform>();
+                trt.anchorMin = Vector2.zero;
+                trt.anchorMax = Vector2.one;
+                trt.sizeDelta = Vector2.zero;
+
+                playOnlineNotifText = txtObj.GetComponent<TMP_Text>();
+                playOnlineNotifText.text = "Play Online belum tersedia!";
+                playOnlineNotifText.fontSize = 22f;
+                playOnlineNotifText.fontStyle = FontStyles.Bold;
+                playOnlineNotifText.alignment = TextAlignmentOptions.Center;
+                playOnlineNotifText.color = new Color(1f, 0.72f, 0.28f, 1f);
+            }
+
+            playOnlineNotifObj.SetActive(true);
+            if (playOnlineNotifCoroutine != null) StopCoroutine(playOnlineNotifCoroutine);
+            playOnlineNotifCoroutine = StartCoroutine(HidePlayOnlineNotifAfterDelay());
+        }
+
+        private System.Collections.IEnumerator HidePlayOnlineNotifAfterDelay()
+        {
+            yield return new WaitForSeconds(2.5f);
+            if (playOnlineNotifObj != null) playOnlineNotifObj.SetActive(false);
+            playOnlineNotifCoroutine = null;
+        }
+
         #region Mabar Actions
         private void OnHostClicked()
         {
-            if (mabarStatusText != null) mabarStatusText.text = "Membuat Ruangan Server (Host)...";
+            if (mabarStatusText != null) mabarStatusText.text = "Membuat Party Lobby...";
             multiplayerLauncher.Host();
+            if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
+            {
+                PartyLobbyUI.EnsureInstance().ShowLobby(pl.CurrentPartyCode);
+            }
             if (!multiplayerLauncher.IsAvailable && mabarStatusText != null)
             {
                 mabarStatusText.text = "Fitur online belum tersedia.";
@@ -354,28 +431,16 @@ namespace Pucaci.UI
         private void OnJoinClicked()
         {
             string code = roomCodeInput != null ? roomCodeInput.text.Trim() : "";
-            if (mabarStatusText != null) mabarStatusText.text = $"Menghubungkan ke {(string.IsNullOrEmpty(code) ? "localhost" : code)}...";
+            if (string.IsNullOrEmpty(code))
+            {
+                if (mabarStatusText != null) mabarStatusText.text = "<color=#FF6666>Masukkan Party Code teman terlebih dahulu!</color>";
+                return;
+            }
+            if (mabarStatusText != null) mabarStatusText.text = $"Menghubungkan ke Party {code}...";
             multiplayerLauncher.Join(code);
             if (!multiplayerLauncher.IsAvailable && mabarStatusText != null)
             {
                 mabarStatusText.text = "Fitur online belum tersedia.";
-            }
-        }
-
-        private void OnSoloPracticeClicked()
-        {
-#if UNITY_EDITOR
-            if (!Application.isPlaying)
-            {
-                UnityEditor.SceneManagement.EditorSceneManager.OpenScene($"Assets/_Game/Scenes/{gameSceneName}.unity");
-                return;
-            }
-#endif
-            if (mabarStatusText != null) mabarStatusText.text = "Memulai Permainan...";
-            multiplayerLauncher.Host();
-            if (!multiplayerLauncher.IsAvailable && mabarStatusText != null)
-            {
-                mabarStatusText.text = "Fitur permainan belum tersedia.";
             }
         }
         #endregion

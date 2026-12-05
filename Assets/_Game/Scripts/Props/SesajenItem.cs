@@ -262,33 +262,18 @@ namespace Pucaci.Gameplay
         }
 
         /// <summary>
-        /// Dipanggil oleh Impostor (dalam wujud manusia) untuk memperbaiki sesajen yang hancur.
+        /// Dinonaktifkan: Hantu/Impostor tidak diperbolehkan memperbaiki sesajen.
         /// </summary>
         public void RepairSesajen()
         {
-            if (!isDestroyed || !CanInteractWithSesajen()) return;
-
-            if (NetworkServer.active)
-            {
-                isDestroyed = false;
-            }
-            else if (NetworkClient.active)
-            {
-                CmdRequestRepair();
-            }
-            else
-            {
-                // Mode offline / singleplayer / Editor simulation
-                isDestroyed = false;
-                ExecuteRepairEffects();
-            }
+            return;
         }
 
         [Command(requiresAuthority = false)]
         private void CmdRequestRepair()
         {
-            if (!isDestroyed || !CanInteractWithSesajen()) return;
-            isDestroyed = false;
+            // Hantu/Impostor tidak diperbolehkan memperbaiki sesajen
+            return;
         }
 
         private void OnDestroyedStateChanged(bool oldVal, bool newVal)
