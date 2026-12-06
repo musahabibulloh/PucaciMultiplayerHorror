@@ -33,6 +33,7 @@ namespace Pucaci.Network
         public string CurrentPartyCode { get; private set; } = "";
 
         private bool hasPendingRoomAction = false;
+        private bool pendingRoomPublic = false;
         private bool pendingRoomCreate = false;
         private string pendingRoomCode = string.Empty;
 
@@ -124,23 +125,35 @@ namespace Pucaci.Network
             CurrentPartyCode = code ?? string.Empty;
         }
 
-        public bool TryConsumePendingRoomAction(out bool isCreate, out string roomCode)
+        public bool TryConsumePendingRoomAction(out bool isPublic, out bool isCreate, out string roomCode)
         {
             if (!hasPendingRoomAction)
             {
+                isPublic = false;
                 isCreate = false;
                 roomCode = string.Empty;
                 return false;
             }
             hasPendingRoomAction = false;
+            isPublic = pendingRoomPublic;
             isCreate = pendingRoomCreate;
             roomCode = pendingRoomCode;
             return true;
         }
 
+        public void JoinDedicatedPublicRoom()
+        {
+            hasPendingRoomAction = true;
+            pendingRoomPublic = true;
+            pendingRoomCreate = false;
+            pendingRoomCode = string.Empty;
+            JoinDedicatedServer();
+        }
+
         public void CreateDedicatedPrivateRoom()
         {
             hasPendingRoomAction = true;
+            pendingRoomPublic = false;
             pendingRoomCreate = true;
             pendingRoomCode = string.Empty;
             JoinDedicatedServer();
@@ -149,6 +162,7 @@ namespace Pucaci.Network
         public void JoinDedicatedPrivateRoom(string roomCode)
         {
             hasPendingRoomAction = true;
+            pendingRoomPublic = false;
             pendingRoomCreate = false;
             pendingRoomCode = string.IsNullOrWhiteSpace(roomCode) ? string.Empty : roomCode.Trim().ToUpperInvariant();
             JoinDedicatedServer();

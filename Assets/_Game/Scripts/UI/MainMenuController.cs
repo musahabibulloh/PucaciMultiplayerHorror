@@ -139,9 +139,10 @@ namespace Pucaci.UI
             if (startPlayWithCharacterButton != null) startPlayWithCharacterButton.onClick.AddListener(() => OpenPanel(mabarPanel));
             if (characterSelectBackButton != null) characterSelectBackButton.onClick.AddListener(ReturnToPreviousPanel);
 
-            // Bind Play Online Private Room Panel (Full Dedicated Server)
+            // Bind Play Online Room Panel (Full Dedicated Server: Public Room & Private Room)
             if (hostButton != null)
             {
+                CreatePublicRoomButton();
                 var hTmp = hostButton.GetComponentInChildren<TMP_Text>(true);
                 if (hTmp != null) hTmp.text = "BUAT PRIVATE ROOM";
                 var hLeg = hostButton.GetComponentInChildren<Text>(true);
@@ -200,7 +201,7 @@ namespace Pucaci.UI
                         if (mabarStatusText != null) mabarStatusText.text = msg;
                     };
                 }
-                mabarStatusText.text = "<color=#FFB347><b>PLAY ONLINE (DEDICATED SERVER)</b></color>\n<size=13><color=#8899AA>(Buat Private Room untuk mendapat Kode Party, atau masukkan Kode Party teman. Game mulai setelah 4 pemain lengkap & Siap.)</color></size>";
+                mabarStatusText.text = "<color=#FFB347><b>PLAY ONLINE (DEDICATED SERVER)</b></color>\n<size=13><color=#8899AA>(Pilih Public Room, Buat Private Room, atau Gabung via Kode Party. Mulai saat 4 pemain lengkap & Siap.)</color></size>";
             }
 
             // Perbarui teks Cara Bermain (Help & Guide) agar sesuai mekanik terbaru
@@ -409,7 +410,7 @@ namespace Pucaci.UI
                 "• <b>[T / 5]</b> berubah wujud, <b>[F]</b> wujud gaib (tidak tembus rumah & jembatan).\n" +
                 "• <b>[Klik Kiri / E]</b> cekik korban, <b>[Q]</b> sabotase lampu, <b>[E]</b> perbaiki sesajen.\n\n" +
                 "<color=#8FB3FF><b>MODE MAIN & KONTROL</b></color>\n" +
-                "• <b>PLAY ONLINE</b>: Full Dedicated Server — Buat Private Room atau Gabung via Kode Party (menunggu 4 pemain lengkap).\n" +
+                "• <b>PLAY ONLINE</b>: Full Dedicated Server — Public Room atau Private Room via Kode Party (menunggu 4 pemain lengkap).\n" +
                 "• Tekan <b>[Enter]</b> untuk Text Chat • Tekan <b>[ESC]</b> untuk Pengaturan.";
         }
 
@@ -477,6 +478,45 @@ namespace Pucaci.UI
         }
 
         #region Mabar Actions
+        private void CreatePublicRoomButton()
+        {
+            if (hostButton == null || hostButton.transform.parent == null) return;
+            if (hostButton.transform.parent.Find("PublicRoomButton") != null) return;
+
+            GameObject btnObj = Instantiate(hostButton.gameObject, hostButton.transform.parent);
+            btnObj.name = "PublicRoomButton";
+            btnObj.transform.SetSiblingIndex(hostButton.transform.GetSiblingIndex());
+
+            var img = btnObj.GetComponent<Image>();
+            if (img != null) img.color = new Color(0.12f, 0.45f, 0.36f, 1f);
+
+            var tmp = btnObj.GetComponentInChildren<TMP_Text>(true);
+            if (tmp != null) tmp.text = "PUBLIC ROOM";
+
+            var legacyTxt = btnObj.GetComponentInChildren<Text>(true);
+            if (legacyTxt != null) legacyTxt.text = "PUBLIC ROOM";
+
+            var btn = btnObj.GetComponent<Button>();
+            if (btn != null)
+            {
+                btn.onClick.RemoveAllListeners();
+                btn.onClick.AddListener(OnPublicRoomClicked);
+            }
+        }
+
+        private void OnPublicRoomClicked()
+        {
+            if (mabarStatusText != null) mabarStatusText.text = "Menghubungkan ke Public Room...";
+            if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
+            {
+                pl.JoinDedicatedPublicRoom();
+            }
+            else if (mabarStatusText != null)
+            {
+                mabarStatusText.text = "Fitur online belum tersedia.";
+            }
+        }
+
         private void OnHostClicked()
         {
             if (mabarStatusText != null) mabarStatusText.text = "Membuat Private Room di Dedicated Server...";

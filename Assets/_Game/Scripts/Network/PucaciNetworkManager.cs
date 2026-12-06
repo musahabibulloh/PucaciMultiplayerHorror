@@ -29,6 +29,7 @@ namespace Pucaci.Network
 
     public struct RoomActionMessage : NetworkMessage
     {
+        public bool isPublic;
         public bool isCreate;
         public string roomCode;
     }
@@ -138,6 +139,7 @@ namespace Pucaci.Network
         public bool IsDedicatedServerMode => NetworkServer.active && !NetworkClient.active;
         public int LocalLobbyConnectionId { get; private set; } = -1;
         public string ActiveRoomCode { get; private set; } = string.Empty;
+        public bool IsCurrentRoomPublic { get; private set; } = false;
 
         public event Action<int, int> OnPlayerCountChanged; // (current, target)
         public event Action<float> OnCountdownTick;         // remaining seconds
@@ -253,6 +255,7 @@ namespace Pucaci.Network
             base.OnStartServer();
             lobbySlots.Clear();
             ActiveRoomCode = string.Empty;
+            IsCurrentRoomPublic = false;
             NetworkServer.RegisterHandler<ClientLobbyActionMessage>(OnServerReceiveLobbyAction);
             NetworkServer.RegisterHandler<ChatNetworkMessage>(OnServerReceiveChatMessage);
             NetworkServer.RegisterHandler<RoomActionMessage>(OnServerReceiveRoomAction);
@@ -300,6 +303,36 @@ namespace Pucaci.Network
         {
             if (conn == null) return;
 
+            if (msg.isPublic)
+            {
+                if (matchStarted || SceneManager.GetActiveScene().name != "MainMenu")
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = "Pertandingan di server sedang berlangsung! Coba lagi sebentar." });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+                if (lobbySlots.Count > 0 && !IsCurrentRoomPublic)
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = "Server sedang menjalankan Private Room! Gabung lewat Kode Party atau tunggu selesai." });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+                if (lobbySlots.Count >= targetPlayerCount)
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = $"Public Room penuh ({targetPlayerCount}/{targetPlayerCount})!" });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+
+                IsCurrentRoomPublic = true;
+                ActiveRoomCode = "PUBLIC";
+                AddConnectionToLobbySlots(conn);
+                conn.Send(new RoomActionResultMessage { success = true, roomCode = ActiveRoomCode, errorMessage = string.Empty });
+                BroadcastLobbyState();
+                Debug.Log($"<color=#00FFAA>[PucaciNetworkManager] Pemain gabung PUBLIC ROOM (connId={conn.connectionId}, total={lobbySlots.Count}/{targetPlayerCount})</color>");
+                return;
+            }
+
             if (msg.isCreate)
             {
                 if (matchStarted || SceneManager.GetActiveScene().name != "MainMenu" || (!string.IsNullOrEmpty(ActiveRoomCode) && lobbySlots.Count > 0))
@@ -308,12 +341,13 @@ namespace Pucaci.Network
                     {
                         success = false,
                         roomCode = string.Empty,
-                        errorMessage = "Server sedang menjalankan room lain! Gabung pakai Kode Party atau tunggu selesai."
+                        errorMessage = "Server sedang menjalankan room lain! Gabung ke Public/Private Room atau tunggu selesai."
                     });
                     StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
                     return;
                 }
 
+                IsCurrentRoomPublic = false;
                 ActiveRoomCode = GenerateRoomCode();
                 AddConnectionToLobbySlots(conn);
                 conn.Send(new RoomActionResultMessage { success = true, roomCode = ActiveRoomCode, errorMessage = string.Empty });
@@ -323,9 +357,9 @@ namespace Pucaci.Network
             else
             {
                 string cleanCode = string.IsNullOrWhiteSpace(msg.roomCode) ? string.Empty : msg.roomCode.Trim().ToUpperInvariant();
-                if (string.IsNullOrEmpty(ActiveRoomCode) || lobbySlots.Count == 0)
+                if (string.IsNullOrEmpty(ActiveRoomCode) || lobbySlots.Count == 0 || IsCurrentRoomPublic)
                 {
-                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = "Belum ada Private Room aktif. Silakan Buat Private Room!" });
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = "Belum ada Private Room aktif dengan kode tersebut." });
                     StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
                     return;
                 }
@@ -557,6 +591,7 @@ namespace Pucaci.Network
             {
                 matchStarted = false;
                 ActiveRoomCode = string.Empty;
+                IsCurrentRoomPublic = false;
                 ClearAllKerisPickups();
                 ClearAllJamuPickups();
                 if (SceneManager.GetActiveScene().name != "MainMenu")
@@ -937,10 +972,11 @@ namespace Pucaci.Network
             if (savedChar == (int)CharacterType.Kuntilanak) savedChar = 0;
 
             if (PucaciMultiplayerLauncher.Instance != null &&
-                PucaciMultiplayerLauncher.Instance.TryConsumePendingRoomAction(out bool isCreateRoom, out string pendingRoomCode))
+                PucaciMultiplayerLauncher.Instance.TryConsumePendingRoomAction(out bool isPublicRoom, out bool isCreateRoom, out string pendingRoomCode))
             {
                 NetworkClient.Send(new RoomActionMessage
                 {
+                    isPublic = isPublicRoom,
                     isCreate = isCreateRoom,
                     roomCode = pendingRoomCode
                 });
