@@ -682,7 +682,8 @@ namespace Pucaci.UI
                 if (crosshairPromptText != null)
                 {
                     int percent = Mathf.RoundToInt(prog * 100f);
-                    string actionLabel = isRepair ? "MEMPERBAIKI" : "MENGHANCURKAN";
+                    bool isImpostor = (localRoleManager != null && localRoleManager.IsImpostor);
+                    string actionLabel = isRepair ? "MEMPERBAIKI" : (isImpostor ? "PURA-PURA MENGHANCURKAN" : "MENGHANCURKAN");
                     crosshairPromptText.text = $"<b>{actionLabel} {percent}%</b>";
                     crosshairPromptText.color = isRepair ? new Color(0.3f, 0.9f, 1f, 1f) : new Color(1f, 0.75f, 0.2f, 1f);
                 }
@@ -710,7 +711,10 @@ namespace Pucaci.UI
                     }
                     else
                     {
-                        crosshairPromptText.text = isRepair ? "<b>[TAHAN E] PERBAIKI SESAJEN</b>" : "<b>[TAHAN E] HANCURKAN SESAJEN</b>";
+                        bool isImpostor = (localRoleManager != null && localRoleManager.IsImpostor);
+                        crosshairPromptText.text = isRepair
+                            ? "<b>[TAHAN E] PERBAIKI SESAJEN</b>"
+                            : (isImpostor ? "<b>[TAHAN E] PURA-PURA HANCURKAN</b>" : "<b>[TAHAN E] HANCURKAN SESAJEN</b>");
                         crosshairPromptText.color = isRepair ? new Color(0.8f, 0.6f, 1.0f, 0.95f) : new Color(1.0f, 0.95f, 0.85f, 0.9f);
                     }
                 }

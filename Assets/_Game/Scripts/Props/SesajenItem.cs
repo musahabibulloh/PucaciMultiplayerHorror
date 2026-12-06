@@ -266,8 +266,17 @@ namespace Pucaci.Gameplay
         }
 
         [Command(requiresAuthority = false)]
-        private void CmdRequestDestroy()
+        private void CmdRequestDestroy(NetworkConnectionToClient sender = null)
         {
+            if (sender != null && sender.identity != null)
+            {
+                var roleManager = sender.identity.GetComponent<Pucaci.Player.PlayerRoleManager>();
+                if (roleManager != null && roleManager.IsImpostor)
+                {
+                    Debug.Log($"[SESAJEN] CmdRequestDestroy diabaikan: Impostor hanya menipu di {gameObject.name}");
+                    return;
+                }
+            }
             if (isDestroyed || !CanInteractWithSesajen()) return;
             isDestroyed = true;
             ExecuteDestructionEffects();

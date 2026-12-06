@@ -577,6 +577,16 @@ namespace Pucaci.Inventory
                     return;
                 }
 
+                if (current == ItemType.Keris)
+                {
+                    var chokeMech = GetComponent<KuntilanakChokeMechanic>();
+                    if (chokeMech != null && chokeMech.IsBeingChoked)
+                    {
+                        ShowToast("Sedang dicekik! Hanya teman dengan Keris yang bisa menolong.");
+                        return;
+                    }
+                }
+
                 // Cek cooldown
                 if (itemCooldownTimers.ContainsKey(current) && itemCooldownTimers[current] > 0f)
                 {
@@ -893,6 +903,11 @@ namespace Pucaci.Inventory
         {
             if (IsOwnerDead() || IsInGhostForm()) return;
             if (!IsItemEquipped(type)) return;
+            if (type == ItemType.Keris)
+            {
+                var chokeMech = GetComponent<KuntilanakChokeMechanic>();
+                if (chokeMech != null && chokeMech.IsBeingChoked) return;
+            }
 
             var config = ItemConfig.GetDefaultConfig(type);
 

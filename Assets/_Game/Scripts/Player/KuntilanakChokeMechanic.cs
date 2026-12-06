@@ -29,6 +29,12 @@ namespace Pucaci.Player
         [Tooltip("Jarak maksimal sebelum cekikan terlepas/putus (meter)")]
         [SerializeField] private float breakDistance = 3.5f;
 
+        [Tooltip("Interval hit damage saat korban tercekik (detik)")]
+        [SerializeField] private float chokeHitInterval = 1.0f;
+
+        [Tooltip("Damage nyawa setiap hit cekikan selama korban tercekik")]
+        [SerializeField] private float chokeDamagePerHit = 20.0f;
+
         [Header("Choke Lift Settings")]
         [Tooltip("Ketinggian angkat tubuh korban ke atas saat dicekik (meter)")]
         [SerializeField] private float victimLiftHeight = 0.38f;
@@ -63,6 +69,7 @@ namespace Pucaci.Player
         public PlayerCharacterController CurrentAimTarget => aimTarget;
 
         private float chokeTimer = 0.0f;
+        private float chokeHitTimer = 0.0f;
         private float victimChokeElapsed = 0.0f;
         private float chokeCooldownTimer = 0.0f;
         private PlayerCharacterController pcc;
@@ -386,6 +393,7 @@ namespace Pucaci.Player
 
             activeVictim = victim;
             chokeTimer = 0.0f;
+            chokeHitTimer = 0.0f;
             isChoking = true;
 
             if (!bonesCached)
@@ -450,6 +458,7 @@ namespace Pucaci.Player
             syncVictimNetId = victimId;
             isChoking = true;
             chokeTimer = 0f;
+            chokeHitTimer = 0f;
 
             if (PCC != null)
             {
@@ -600,10 +609,61 @@ namespace Pucaci.Player
             // Hitung timer cekikan (menuju 5.0 detik)
             chokeTimer += Time.deltaTime;
 
+            // Berikan hit damage berkala agar nyawa korban berkurang saat tercekik
+            if (chokeDamagePerHit > 0f && chokeHitInterval > 0f)
+            {
+                chokeHitTimer += Time.deltaTime;
+                if (chokeHitTimer >= chokeHitInterval && chokeTimer < maxChokeDuration)
+                {
+                    chokeHitTimer -= chokeHitInterval;
+                    ApplyChokeHitDamageToVictim();
+                }
+            }
+
             // JIKA MENCAPAI 5 DETIK: KORBAN MATI!
             if (chokeTimer >= maxChokeDuration)
             {
                 ExecuteLethalChoke();
+            }
+        }
+
+        private void ApplyChokeHitDamageToVictim()
+        {
+            if (activeVictim == null || chokeDamagePerHit <= 0f) return;
+
+            if (NetworkClient.active || NetworkServer.active)
+            {
+                if (activeVictim.TryGetComponent<NetworkIdentity>(out var vNet))
+                {
+                    CmdApplyChokeHitDamage(vNet.netId, chokeDamagePerHit);
+                }
+            }
+            else
+            {
+                var victimHealth = activeVictim.GetComponent<PlayerHealth>();
+                if (victimHealth != null && !victimHealth.IsDead)
+                {
+                    victimHealth.TakeDamage(chokeDamagePerHit);
+                }
+            }
+        }
+
+        [Command]
+        private void CmdApplyChokeHitDamage(uint victimId, float damage)
+        {
+            if (!isChoking && !syncIsChoking) return;
+            if (damage <= 0f) return;
+
+            uint targetId = victimId != 0 ? victimId : syncVictimNetId;
+            if (targetId == 0) return;
+
+            if (NetworkServer.spawned.TryGetValue(targetId, out var victimIdentity))
+            {
+                var victimHealth = victimIdentity.GetComponent<PlayerHealth>();
+                if (victimHealth != null && !victimHealth.IsDead)
+                {
+                    victimHealth.TakeDamage(damage);
+                }
             }
         }
 
@@ -612,6 +672,7 @@ namespace Pucaci.Player
             // Hentikan state menyekik di lokal Kuntilanak seketika agar tidak menyeret mayat!
             isChoking = false;
             chokeTimer = 0.0f;
+            chokeHitTimer = 0.0f;
             chokeCooldownTimer = chokeCooldown;
 
             if (PCC != null)
@@ -784,6 +845,7 @@ namespace Pucaci.Player
 
             isChoking = false;
             chokeTimer = 0.0f;
+            chokeHitTimer = 0.0f;
             chokeCooldownTimer = chokeCooldown;
 
             if (PCC != null)
@@ -846,6 +908,7 @@ namespace Pucaci.Player
         {
             isChoking = false;
             chokeTimer = 0f;
+            chokeHitTimer = 0f;
             PlayChokeAudio(false);
 
             if (activeVictim != null)
@@ -904,6 +967,7 @@ namespace Pucaci.Player
             {
                 isChoking = false;
                 chokeTimer = 0f;
+                chokeHitTimer = 0f;
                 PlayChokeAudio(false);
             }
             chokeCooldownTimer = Mathf.Max(chokeCooldownTimer, duration);

@@ -20,9 +20,8 @@ namespace Pucaci.Player
     /// Menangani interaksi sesajen:
     /// 1. Survivor: Mendekati dan menghancurkan sesajen yang masih utuh.
     /// 2. Impostor (Wujud Manusia): 
-    ///    - BISA MENGHANCURKAN sesajen utuh (sebagai tipu daya/kamuflase agar teman setim bingung mencari impostor).
-    ///    - BISA MEMPERBAIKI sesajen yang hancur.
-    /// 3. Impostor (Wujud Kuntilanak): Dilarang memperbaiki sesajen (harus bertransformasi jadi manusia).
+    ///    - Hanya BERPURA-PURA menghancurkan sesajen (menipu agar tidak dicurigai), sesajen TIDAK benar-benar hancur.
+    /// 3. Impostor (Wujud Kuntilanak): Tidak bisa berinteraksi dengan sesajen (harus bertransformasi jadi manusia).
     /// </summary>
     public class PlayerSesajenInteractor : NetworkBehaviour
     {
@@ -311,8 +310,7 @@ namespace Pucaci.Player
                     // Sesajen masih utuh
                     if (isHumanForm)
                     {
-                        // Impostor dalam wujud manusia: BISA MENGHANCURKAN SESAJEN
-                        // Gunanya sebagai kamuflase/tipuan agar rekan satu tim mengira ia adalah survivor biasa
+                        // Impostor dalam wujud manusia: Hanya berpura-pura/menipu agar tidak dicurigai (sesajen tidak hancur)
                         currentMode = SesajenInteractionMode.Destroy;
                     }
                     else
@@ -405,7 +403,16 @@ namespace Pucaci.Player
 
                     if (currentMode == SesajenInteractionMode.Destroy)
                     {
-                        currentAimSesajen.DestroySesajen();
+                        bool isImpostor = (roleManager != null && roleManager.IsImpostor);
+                        if (!isImpostor)
+                        {
+                            currentAimSesajen.DestroySesajen();
+                        }
+                        else
+                        {
+                            // Impostor hanya menipu/berpura-pura agar tidak dicurigai; sesajen tetap utuh
+                            Debug.Log($"[PlayerSesajenInteractor] Impostor selesai berpura-pura di sesajen '{currentAimSesajen.name}' (sesajen tidak hancur).");
+                        }
                     }
                     else if (currentMode == SesajenInteractionMode.Repair)
                     {

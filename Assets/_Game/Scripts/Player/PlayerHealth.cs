@@ -179,6 +179,10 @@ namespace Pucaci.Player
             {
                 StartGhostDeathDispersion();
             }
+            else
+            {
+                SetGhostVisualsVisible(false);
+            }
 
             if (Pucaci.Gameplay.SesajenManager.Instance != null)
             {
@@ -347,6 +351,10 @@ namespace Pucaci.Player
             SpawnGhostDispersionVFX(centerPos);
             PlayGhostDeathSFX(centerPos);
             yield return new WaitForSeconds(0.45f);
+            if (isDead)
+            {
+                SetGhostVisualsVisible(false);
+            }
             ghostDispersionCoroutine = null;
         }
 
@@ -769,6 +777,10 @@ namespace Pucaci.Player
                 if (IsGhostPlayer())
                 {
                     StartGhostDeathDispersion();
+                }
+                else
+                {
+                    SetGhostVisualsVisible(false);
                 }
             }
             else if (!newDead)
