@@ -24,6 +24,7 @@ namespace Pucaci.Network
         public static PucaciMultiplayerLauncher Instance { get; private set; }
 
         [Header("Configuration")]
+        public const string OfficialDedicatedServerUrl = "wss://pucaci-server-production.up.railway.app";
         [SerializeField] private ushort defaultPort = 7777;
         [SerializeField] private bool useUnityRelay = true;
 
@@ -114,6 +115,22 @@ namespace Pucaci.Network
             _ = JoinAsync(roomCodeOrIp);
         }
 
+        public void JoinDedicatedServer(string overrideAddress = null)
+        {
+            EnsureNetworkManager();
+            if (NetworkManager.singleton == null)
+            {
+                SetStatus("Gagal: NetworkManager tidak ditemukan.");
+                return;
+            }
+
+            string target = string.IsNullOrWhiteSpace(overrideAddress)
+                ? OfficialDedicatedServerUrl
+                : overrideAddress.Trim();
+            CurrentPartyCode = "DEDICATED SERVER";
+            JoinWebSocketServer(target);
+        }
+
         private async Task JoinAsync(string roomCodeOrIp)
         {
             EnsureNetworkManager();
@@ -125,6 +142,18 @@ namespace Pucaci.Network
             }
 
             string raw = string.IsNullOrWhiteSpace(roomCodeOrIp) ? "localhost" : roomCodeOrIp.Trim();
+
+            bool isWebSocketAddress =
+                raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) ||
+                (!IPAddress.TryParse(raw.Split(':')[0], out _) && raw.Contains("."));
+
+            if (isWebSocketAddress)
+            {
+                JoinWebSocketServer(raw);
+                return;
+            }
+
             bool isDirectLanOrIp =
                 raw.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
                 raw.Contains(":") ||
@@ -208,6 +237,71 @@ namespace Pucaci.Network
             {
                 await AuthenticationService.Instance.SignInAnonymouslyAsync();
             }
+        }
+
+        private void JoinWebSocketServer(string rawAddress)
+        {
+            bool useWss = !rawAddress.StartsWith("ws://", StringComparison.OrdinalIgnoreCase);
+            string stripped = rawAddress;
+            if (stripped.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+            {
+                stripped = stripped.Substring(6);
+                useWss = true;
+            }
+            else if (stripped.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
+            {
+                stripped = stripped.Substring(5);
+                useWss = false;
+            }
+
+            int slashIdx = stripped.IndexOf('/');
+            if (slashIdx >= 0) stripped = stripped.Substring(0, slashIdx);
+
+            string host = stripped;
+            ushort port = useWss ? (ushort)443 : (ushort)80;
+            if (stripped.Contains(":"))
+            {
+                var parts = stripped.Split(':');
+                host = parts[0];
+                if (ushort.TryParse(parts[1], out ushort parsedPort))
+                {
+                    port = parsedPort;
+                }
+            }
+
+            SetStatus($"Menghubungkan ke Server ({host}:{port})...");
+            Debug.Log($"<color=#00DDFF>[PucaciMultiplayerLauncher] Menghubungkan via WebSocket {(useWss ? "wss" : "ws")}://{host}:{port}</color>");
+
+            try
+            {
+                var swt = GetOrAddSimpleWebTransport();
+                if (swt != null)
+                {
+                    swt.port = port;
+                    swt.sslEnabled = false;
+                    swt.clientUseWss = useWss;
+                    swt.noDelay = true;
+                    swt.clientWebsocketSettings.ClientPortOption = Mirror.SimpleWeb.WebsocketPortOption.SpecifyPort;
+                    swt.clientWebsocketSettings.CustomClientPort = port;
+                    SetActiveTransport(swt);
+                }
+
+                NetworkManager.singleton.networkAddress = host;
+                NetworkManager.singleton.StartClient();
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Gagal terhubung ke server: {ex.Message}");
+                Debug.LogError($"[PucaciMultiplayerLauncher] Gagal Join WebSocket: {ex}");
+            }
+        }
+
+        private Mirror.SimpleWeb.SimpleWebTransport GetOrAddSimpleWebTransport()
+        {
+            var mgr = NetworkManager.singleton;
+            var swt = mgr.GetComponent<Mirror.SimpleWeb.SimpleWebTransport>();
+            if (swt == null) swt = mgr.gameObject.AddComponent<Mirror.SimpleWeb.SimpleWebTransport>();
+            return swt;
         }
 
         private RelayUtpTransport GetOrAddRelayTransport()

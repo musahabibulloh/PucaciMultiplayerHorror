@@ -547,10 +547,6 @@ namespace Pucaci.UI
                 UpdateSliderLabel(sfxValText, val, true);
                 if (SettingsManager.Instance != null) { SettingsManager.Instance.SfxVolume = val; SettingsManager.Instance.ApplySettings(); }
             });
-            voiceSlider = CreateSliderRow(contentObj.transform, "Suara Pemain (Voice Chat)", 0.8f, out voiceValText, (val) => {
-                UpdateSliderLabel(voiceValText, val, true);
-                if (SettingsManager.Instance != null) { SettingsManager.Instance.VoiceVolume = val; SettingsManager.Instance.ApplySettings(); }
-            });
 
             // 2. SECTION: KONTROL
             CreateSectionBadge(contentObj.transform, "KONTROL & SENSITIVITAS", new Color(0.35f, 0.85f, 0.95f, 1f));

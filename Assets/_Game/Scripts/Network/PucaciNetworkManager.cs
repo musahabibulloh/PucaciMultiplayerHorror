@@ -121,6 +121,7 @@ namespace Pucaci.Network
         public int TargetPlayerCount => targetPlayerCount;
         public int MinPlayersToStart => minPlayersToStart;
         public bool IsMatchStarted => matchStarted;
+        public bool IsDedicatedServerMode => NetworkServer.active && !NetworkClient.active;
         public int LocalLobbyConnectionId { get; private set; } = -1;
 
         public event Action<int, int> OnPlayerCountChanged; // (current, target)
@@ -156,6 +157,55 @@ namespace Pucaci.Network
         public override void Start()
         {
             base.Start();
+
+#if !UNITY_EDITOR
+            bool hasDedicatedArg = HasCommandLineArg("-dedicated");
+            string envPort = Environment.GetEnvironmentVariable("PORT");
+            if (hasDedicatedArg || !string.IsNullOrEmpty(envPort) || Application.isBatchMode)
+            {
+                StartDedicatedServerFromEnvironment(envPort);
+            }
+#endif
+        }
+
+        private static bool HasCommandLineArg(string arg)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], arg, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private void StartDedicatedServerFromEnvironment(string envPort)
+        {
+            ushort listenPort = 7777;
+            if (!string.IsNullOrEmpty(envPort) && ushort.TryParse(envPort, out ushort parsedPort))
+            {
+                listenPort = parsedPort;
+            }
+
+            if (HasCommandLineArg("-kcp"))
+            {
+                var kcp = GetComponent<kcp2k.KcpTransport>() ?? gameObject.AddComponent<kcp2k.KcpTransport>();
+                kcp.Port = listenPort;
+                transport = kcp;
+                Transport.active = kcp;
+            }
+            else
+            {
+                var swt = GetComponent<Mirror.SimpleWeb.SimpleWebTransport>() ?? gameObject.AddComponent<Mirror.SimpleWeb.SimpleWebTransport>();
+                swt.port = listenPort;
+                swt.sslEnabled = false;
+                swt.clientUseWss = false;
+                swt.noDelay = true;
+                transport = swt;
+                Transport.active = swt;
+            }
+
+            Debug.Log($"[PucaciNetworkManager] Memulai Dedicated Server di port {listenPort} via {transport.GetType().Name}...");
+            StartServer();
         }
 
         public override void Update()
@@ -250,8 +300,9 @@ namespace Pucaci.Network
                     return;
                 }
 
+                bool hasLocalHostPlayer = NetworkClient.active;
                 int[] initialVillagers = { 0, 1, 3, 4 };
-                int preferredChar = conn.connectionId == 0
+                int preferredChar = (hasLocalHostPlayer && conn.connectionId == 0)
                     ? (int)CharacterSelectionData.CurrentCharacter
                     : initialVillagers[lobbySlots.Count % initialVillagers.Length];
                 if (preferredChar == (int)CharacterType.Kuntilanak) preferredChar = 0;
@@ -261,10 +312,10 @@ namespace Pucaci.Network
                 lobbySlots.Add(new LobbySlotInfo
                 {
                     connectionId = conn.connectionId,
-                    playerName = conn.connectionId == 0 ? "Pemain 1 (Host)" : $"Pemain {lobbySlots.Count + 1}",
+                    playerName = (hasLocalHostPlayer && conn.connectionId == 0) ? "Pemain 1 (Host)" : $"Pemain {lobbySlots.Count + 1}",
                     characterIndex = defaultChar,
                     isReady = false,
-                    isHost = conn.connectionId == 0
+                    isHost = hasLocalHostPlayer && conn.connectionId == 0
                 });
 
                 BroadcastLobbyState();
@@ -385,6 +436,17 @@ namespace Pucaci.Network
 
             Debug.Log($"<color=#FFAA00>[PucaciNetworkManager] Player terputus: connId={conn.connectionId}. Sisa pemain: {lobbySlots.Count}</color>");
             OnStatusMessageChanged?.Invoke($"Seorang pemain terputus ({lobbySlots.Count}/{targetPlayerCount})");
+
+            if (IsDedicatedServerMode && NetworkServer.connections.Count == 0)
+            {
+                matchStarted = false;
+                ClearAllKerisPickups();
+                ClearAllJamuPickups();
+                if (SceneManager.GetActiveScene().name != "MainMenu")
+                {
+                    ServerChangeScene("MainMenu");
+                }
+            }
         }
 
         public override void OnServerSceneChanged(string sceneName)

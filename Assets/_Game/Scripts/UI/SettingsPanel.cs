@@ -43,14 +43,54 @@ namespace Pucaci.UI
             if (isInitialized) return;
             isInitialized = true;
 
+            SettingsManager.EnsureInstance();
+            HideLegacyVoiceRows();
             SetupResolutions();
             SetupQualityOptions();
             SetupFullscreenOptions();
-            SetupMicrophoneOptions();
+            BindLiveSettingListeners();
 
             if (applyButton != null) applyButton.onClick.AddListener(OnApplyClicked);
             if (defaultsButton != null) defaultsButton.onClick.AddListener(OnDefaultsClicked);
             if (backButton != null) backButton.onClick.AddListener(OnBackClicked);
+        }
+
+        private void HideLegacyVoiceRows()
+        {
+            if (voiceSlider != null && voiceSlider.transform.parent != null) voiceSlider.transform.parent.gameObject.SetActive(false);
+            if (micDropdown != null && micDropdown.transform.parent != null) micDropdown.transform.parent.gameObject.SetActive(false);
+            if (micSensitivitySlider != null && micSensitivitySlider.transform.parent != null) micSensitivitySlider.transform.parent.gameObject.SetActive(false);
+            if (micLevelBar != null && micLevelBar.transform.parent != null && micLevelBar.transform.parent.parent != null)
+            {
+                micLevelBar.transform.parent.parent.gameObject.SetActive(false);
+            }
+            var meterRow = transform.Find("MicMeterRow");
+            if (meterRow != null) meterRow.gameObject.SetActive(false);
+        }
+
+        private void BindLiveSettingListeners()
+        {
+            if (masterSlider != null) masterSlider.onValueChanged.AddListener(val => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.MasterVolume = val; SettingsManager.Instance.ApplySettings(); }
+            });
+            if (musicSlider != null) musicSlider.onValueChanged.AddListener(val => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.MusicVolume = val; SettingsManager.Instance.ApplySettings(); }
+            });
+            if (sfxSlider != null) sfxSlider.onValueChanged.AddListener(val => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.SfxVolume = val; SettingsManager.Instance.ApplySettings(); }
+            });
+            if (mouseSensitivitySlider != null) mouseSensitivitySlider.onValueChanged.AddListener(val => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.MouseSensitivity = val; }
+            });
+            if (vSyncToggle != null) vSyncToggle.onValueChanged.AddListener(isOn => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.VSync = isOn; SettingsManager.Instance.ApplySettings(); }
+            });
+            if (qualityDropdown != null) qualityDropdown.onValueChanged.AddListener(idx => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.QualityIndex = idx; SettingsManager.Instance.ApplySettings(); }
+            });
+            if (fullscreenDropdown != null) fullscreenDropdown.onValueChanged.AddListener(idx => {
+                if (SettingsManager.Instance != null) { SettingsManager.Instance.FullscreenMode = idx; SettingsManager.Instance.ApplySettings(); }
+            });
         }
 
         private void Start()
@@ -64,18 +104,16 @@ namespace Pucaci.UI
             EnsureInitialized();
             base.Show();
             LoadValuesToUI();
-            StartMicMonitoring();
         }
 
         public override void Hide()
         {
-            StopMicMonitoring();
+            if (SettingsManager.Instance != null) SettingsManager.Instance.SaveSettings();
             base.Hide();
         }
 
         private void Update()
         {
-            UpdateMicLevelMeter();
         }
 
         private void SetupResolutions()
@@ -162,22 +200,14 @@ namespace Pucaci.UI
             if (SettingsManager.Instance == null) return;
 
             var sm = SettingsManager.Instance;
-            if (masterSlider != null) masterSlider.value = sm.MasterVolume;
-            if (musicSlider != null) musicSlider.value = sm.MusicVolume;
-            if (sfxSlider != null) sfxSlider.value = sm.SfxVolume;
-            if (voiceSlider != null) voiceSlider.value = sm.VoiceVolume;
+            if (masterSlider != null) masterSlider.SetValueWithoutNotify(sm.MasterVolume);
+            if (musicSlider != null) musicSlider.SetValueWithoutNotify(sm.MusicVolume);
+            if (sfxSlider != null) sfxSlider.SetValueWithoutNotify(sm.SfxVolume);
 
-            if (micSensitivitySlider != null) micSensitivitySlider.value = sm.MicSensitivity;
-            if (micDropdown != null && micDropdown.interactable && !string.IsNullOrEmpty(sm.MicDevice))
-            {
-                int index = micDropdown.options.FindIndex(o => o.text == sm.MicDevice);
-                if (index >= 0) micDropdown.value = index;
-            }
-
-            if (fullscreenDropdown != null) fullscreenDropdown.value = sm.FullscreenMode;
-            if (vSyncToggle != null) vSyncToggle.isOn = sm.VSync;
-            if (qualityDropdown != null) qualityDropdown.value = Mathf.Clamp(sm.QualityIndex, 0, QualitySettings.names.Length - 1);
-            if (mouseSensitivitySlider != null) mouseSensitivitySlider.value = sm.MouseSensitivity;
+            if (fullscreenDropdown != null) fullscreenDropdown.SetValueWithoutNotify(sm.FullscreenMode);
+            if (vSyncToggle != null) vSyncToggle.SetIsOnWithoutNotify(sm.VSync);
+            if (qualityDropdown != null) qualityDropdown.SetValueWithoutNotify(Mathf.Clamp(sm.QualityIndex, 0, QualitySettings.names.Length - 1));
+            if (mouseSensitivitySlider != null) mouseSensitivitySlider.SetValueWithoutNotify(sm.MouseSensitivity);
         }
 
         private void OnApplyClicked()

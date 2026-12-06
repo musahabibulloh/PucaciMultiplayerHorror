@@ -139,7 +139,7 @@ namespace Pucaci.UI
             if (startPlayWithCharacterButton != null) startPlayWithCharacterButton.onClick.AddListener(() => OpenPanel(mabarPanel));
             if (characterSelectBackButton != null) characterSelectBackButton.onClick.AddListener(ReturnToPreviousPanel);
 
-            // Bind Mabar Panel (Party Code Lobby — tanpa langsung masuk game)
+            // Bind Mabar Panel (Host-Client Party Code Lobby)
             if (hostButton != null) hostButton.onClick.AddListener(OnHostClicked);
             if (joinButton != null) joinButton.onClick.AddListener(OnJoinClicked);
             if (soloPracticeButton != null) soloPracticeButton.gameObject.SetActive(false);
@@ -183,6 +183,9 @@ namespace Pucaci.UI
                     mabarStatusText.text = $"Kode Party Anda: <color=#FFB347><b>{partyCode}</b></color>\n<size=13><color=#8899AA>(Buat Party atau masukkan Kode Party teman untuk masuk ke Lobby)</color></size>";
                 }
             }
+
+            // Perbarui teks Cara Bermain (Help & Guide) agar sesuai mekanik terbaru
+            RefreshCaraBermainText();
 
             // Sembunyikan semua panel sekunder dan tampilkan panel utama
             HideAllSecondaryPanels();
@@ -362,12 +365,49 @@ namespace Pucaci.UI
         }
         #endregion
 
-        private void OnPlayOnlineClicked()
+        private void RefreshCaraBermainText()
         {
-            ShowPlayOnlineUnavailableNotice();
+            if (caraBermainPanel == null) return;
+            var texts = caraBermainPanel.GetComponentsInChildren<TMP_Text>(true);
+            TMP_Text descTmp = null;
+            for (int i = 0; i < texts.Length; i++)
+            {
+                if (texts[i] != null && texts[i].name == "DescText")
+                {
+                    descTmp = texts[i];
+                    break;
+                }
+            }
+            if (descTmp == null) return;
+
+            descTmp.text =
+                "<color=#FFB347><b>SURVIVOR (WARGA)</b></color>\n" +
+                "• Hancurkan seluruh <b>sesajen</b> sebelum waktu habis.\n" +
+                "• Tahan <b>[E]</b> di dekat sesajen & tekan <b>[Space]</b> di zona Skill Check.\n" +
+                "• Ambil <b>Keris Pusaka [E]</b> (serang <b>[Klik Kiri]</b>), Senter <b>[F]</b>, & Item <b>[1-4]</b>.\n\n" +
+                "<color=#FF6B5B><b>KUNTILANAK (IMPOSTOR)</b></color>\n" +
+                "• Eliminasi semua Survivor sebelum sesajen habis.\n" +
+                "• <b>[T / 5]</b> berubah wujud, <b>[F]</b> wujud gaib (tidak tembus rumah & jembatan).\n" +
+                "• <b>[Klik Kiri / E]</b> cekik korban, <b>[Q]</b> sabotase lampu, <b>[E]</b> perbaiki sesajen.\n\n" +
+                "<color=#8FB3FF><b>MODE MAIN & KONTROL</b></color>\n" +
+                "• <b>PLAY ONLINE</b>: Full Dedicated Server • <b>MULTIPLAYER</b>: Host-Client.\n" +
+                "• Tekan <b>[Enter]</b> untuk Text Chat • Tekan <b>[ESC]</b> untuk Pengaturan.";
         }
 
-        private void ShowPlayOnlineUnavailableNotice()
+        private void OnPlayOnlineClicked()
+        {
+            if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
+            {
+                ShowPlayOnlineUnavailableNotice("Menghubungkan ke Dedicated Server...");
+                pl.JoinDedicatedServer();
+            }
+            else
+            {
+                ShowPlayOnlineUnavailableNotice("Dedicated Server belum tersedia!");
+            }
+        }
+
+        private void ShowPlayOnlineUnavailableNotice(string customMessage = "Play Online belum tersedia!")
         {
             if (playOnlineNotifObj == null)
             {
@@ -394,11 +434,15 @@ namespace Pucaci.UI
                 trt.sizeDelta = Vector2.zero;
 
                 playOnlineNotifText = txtObj.GetComponent<TMP_Text>();
-                playOnlineNotifText.text = "Play Online belum tersedia!";
+                playOnlineNotifText.text = customMessage;
                 playOnlineNotifText.fontSize = 22f;
                 playOnlineNotifText.fontStyle = FontStyles.Bold;
                 playOnlineNotifText.alignment = TextAlignmentOptions.Center;
                 playOnlineNotifText.color = new Color(1f, 0.72f, 0.28f, 1f);
+            }
+            else if (playOnlineNotifText != null)
+            {
+                playOnlineNotifText.text = customMessage;
             }
 
             playOnlineNotifObj.SetActive(true);

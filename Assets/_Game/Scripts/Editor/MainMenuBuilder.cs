@@ -1300,18 +1300,17 @@ namespace Pucaci.Editor
             CreateTMPText(panelObj.transform, "Header", "CARA BERMAIN", 28, TextAlignmentOptions.Center);
 
             string guideText =
-                "<color=#FFB347><b>SURVIVOR</b></color>\n" +
-                "• Hancurkan 5 sesajen di kampung sebelum waktu habis.\n" +
-                "• Tahan <b>[E]</b> di depan sesajen untuk merusaknya.\n" +
-                "• Jangan sendirian — hantu bisa menyerupai rekanmu.\n\n" +
+                "<color=#FFB347><b>SURVIVOR (WARGA)</b></color>\n" +
+                "• Hancurkan seluruh <b>sesajen</b> sebelum waktu habis.\n" +
+                "• Tahan <b>[E]</b> di dekat sesajen & tekan <b>[Space]</b> di zona Skill Check.\n" +
+                "• Ambil <b>Keris Pusaka [E]</b> (serang <b>[Klik Kiri]</b>), Senter <b>[F]</b>, & Item <b>[1-4]</b>.\n\n" +
                 "<color=#FF6B5B><b>KUNTILANAK (IMPOSTOR)</b></color>\n" +
-                "• Bunuh semua survivor tanpa ketahuan.\n" +
-                "• <b>[1/2/3/T]</b> menyamar jadi manusia, <b>[F]</b> wujud gaib.\n" +
-                "• <b>[M1/E]</b> cekik korban, <b>[Q]</b> sabotase lampu jalan.\n" +
-                "• Dalam wujud manusia, kau bisa merusak / memperbaiki sesajen untuk mengelabui tim.\n\n" +
-                "<color=#8FB3FF><b>TIPS</b></color>\n" +
-                "• Lampu mati = hantu sedang dekat. Nyalakan kembali untuk bertahan.\n" +
-                "• Suara keras menarik perhatian. Berbisiklah saat bersembunyi.";
+                "• Eliminasi semua Survivor sebelum sesajen habis.\n" +
+                "• <b>[T / 5]</b> berubah wujud, <b>[F]</b> wujud gaib (tidak tembus rumah & jembatan).\n" +
+                "• <b>[Klik Kiri / E]</b> cekik korban, <b>[Q]</b> sabotase lampu, <b>[E]</b> perbaiki sesajen.\n\n" +
+                "<color=#8FB3FF><b>MODE MAIN & KONTROL</b></color>\n" +
+                "• <b>PLAY ONLINE</b>: Full Dedicated Server • <b>MULTIPLAYER</b>: Host-Client.\n" +
+                "• Tekan <b>[Enter]</b> untuk Text Chat • Tekan <b>[ESC]</b> untuk Pengaturan.";
 
             GameObject descObj = CreateTMPText(panelObj.transform, "DescText", guideText, 17, TextAlignmentOptions.TopLeft);
             descObj.GetComponent<RectTransform>().sizeDelta = new Vector2(580f, 400f);

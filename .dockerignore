@@ -1,0 +1,5 @@
+*
+!Builds
+Builds/*
+!Builds/ServerLinux
+Builds/ServerLinux/Pucaci_BurstDebugInformation_DoNotShip

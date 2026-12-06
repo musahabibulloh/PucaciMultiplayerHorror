@@ -183,9 +183,26 @@ namespace Pucaci.Player
             return false;
         }
 
+        public static bool IsBridgeCollider(Collider col)
+        {
+            if (col == null) return false;
+            Transform cur = col.transform;
+            while (cur != null)
+            {
+                string n = cur.name.ToLowerInvariant();
+                if (n.Contains("jembatan") || n.Contains("bridge"))
+                {
+                    return true;
+                }
+                cur = cur.parent;
+            }
+            return false;
+        }
+
         public static bool IsGroundCollider(Collider col)
         {
             if (col == null) return false;
+            if (IsBridgeCollider(col)) return true;
 
             // 1. Tag pengecekan tanah
             if (col.CompareTag("Ground")) return true;
@@ -325,7 +342,7 @@ namespace Pucaci.Player
 
         private void OnControllerColliderHit(ControllerColliderHit hit)
         {
-            if (isGhostPhasing && hit.collider != null && !IsGroundCollider(hit.collider) && !IsHouseCollider(hit.collider) && !IsInvisibleBoundaryCollider(hit.collider))
+            if (isGhostPhasing && hit.collider != null && !IsGroundCollider(hit.collider) && !IsBridgeCollider(hit.collider) && !IsHouseCollider(hit.collider) && !IsInvisibleBoundaryCollider(hit.collider))
             {
                 if (ignoredColliders.Add(hit.collider))
                 {
@@ -1073,7 +1090,7 @@ namespace Pucaci.Player
             {
                 if (hit.collider != null && hit.collider != controller && !hit.collider.transform.IsChildOf(transform))
                 {
-                    if (isGhostPhasing && !IsGroundCollider(hit.collider) && !IsHouseCollider(hit.collider)) continue;
+                    if (isGhostPhasing && !IsGroundCollider(hit.collider) && !IsBridgeCollider(hit.collider) && !IsHouseCollider(hit.collider)) continue;
                     foundGround = true;
                     break;
                 }
