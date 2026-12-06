@@ -117,14 +117,14 @@ namespace Pucaci.UI
                 versionText.text = $"v{Application.version}";
             }
 
-            // Bind Main Menu Buttons
+            // Bind Main Menu Buttons (Full Dedicated Server: hanya PLAY ONLINE, tanpa MULTIPLAYER Host-Client)
             if (playButton != null)
             {
                 var btnTxt = playButton.GetComponentInChildren<TMP_Text>();
                 if (btnTxt != null) btnTxt.text = "PLAY ONLINE";
                 playButton.onClick.AddListener(OnPlayOnlineClicked);
             }
-            if (mabarButton != null) mabarButton.onClick.AddListener(() => OpenPanel(mabarPanel));
+            if (mabarButton != null) mabarButton.gameObject.SetActive(false);
             if (caraBermainButton != null) caraBermainButton.onClick.AddListener(() => OpenPanel(caraBermainPanel));
             if (settingsButton != null) settingsButton.onClick.AddListener(() => OpenPanel(settingsPanel));
             if (creditsButton != null) creditsButton.onClick.AddListener(() => OpenPanel(creditsPanel));
@@ -139,9 +139,23 @@ namespace Pucaci.UI
             if (startPlayWithCharacterButton != null) startPlayWithCharacterButton.onClick.AddListener(() => OpenPanel(mabarPanel));
             if (characterSelectBackButton != null) characterSelectBackButton.onClick.AddListener(ReturnToPreviousPanel);
 
-            // Bind Mabar Panel (Host-Client Party Code Lobby)
-            if (hostButton != null) hostButton.onClick.AddListener(OnHostClicked);
-            if (joinButton != null) joinButton.onClick.AddListener(OnJoinClicked);
+            // Bind Play Online Private Room Panel (Full Dedicated Server)
+            if (hostButton != null)
+            {
+                var hTmp = hostButton.GetComponentInChildren<TMP_Text>(true);
+                if (hTmp != null) hTmp.text = "BUAT PRIVATE ROOM";
+                var hLeg = hostButton.GetComponentInChildren<Text>(true);
+                if (hLeg != null) hLeg.text = "BUAT PRIVATE ROOM";
+                hostButton.onClick.AddListener(OnHostClicked);
+            }
+            if (joinButton != null)
+            {
+                var jTmp = joinButton.GetComponentInChildren<TMP_Text>(true);
+                if (jTmp != null) jTmp.text = "GABUNG ROOM";
+                var jLeg = joinButton.GetComponentInChildren<Text>(true);
+                if (jLeg != null) jLeg.text = "GABUNG ROOM";
+                joinButton.onClick.AddListener(OnJoinClicked);
+            }
             if (soloPracticeButton != null) soloPracticeButton.gameObject.SetActive(false);
             if (mabarBackButton != null) mabarBackButton.onClick.AddListener(ReturnToPreviousPanel);
             if (mabarChangeCharacterButton != null) mabarChangeCharacterButton.gameObject.SetActive(false);
@@ -169,7 +183,7 @@ namespace Pucaci.UI
 
             UpdateCharacterSelectUI();
 
-            // Setup Mabar Status Display
+            // Setup Play Online Status Display
             if (mabarStatusText != null)
             {
                 if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pucaciLauncher)
@@ -178,10 +192,15 @@ namespace Pucaci.UI
                     {
                         if (mabarStatusText != null) mabarStatusText.text = msg;
                     };
-                    string ip = pucaciLauncher.GetLocalIPAddress();
-                    string partyCode = Pucaci.Network.PucaciMultiplayerLauncher.EncodePartyCode(ip, 7777);
-                    mabarStatusText.text = $"Kode Party Anda: <color=#FFB347><b>{partyCode}</b></color>\n<size=13><color=#8899AA>(Buat Party atau masukkan Kode Party teman untuk masuk ke Lobby)</color></size>";
                 }
+                if (Pucaci.Network.PucaciNetworkManager.singleton != null)
+                {
+                    Pucaci.Network.PucaciNetworkManager.singleton.OnStatusMessageChanged += (msg) =>
+                    {
+                        if (mabarStatusText != null) mabarStatusText.text = msg;
+                    };
+                }
+                mabarStatusText.text = "<color=#FFB347><b>PLAY ONLINE (DEDICATED SERVER)</b></color>\n<size=13><color=#8899AA>(Buat Private Room untuk mendapat Kode Party, atau masukkan Kode Party teman. Game mulai setelah 4 pemain lengkap & Siap.)</color></size>";
             }
 
             // Perbarui teks Cara Bermain (Help & Guide) agar sesuai mekanik terbaru
@@ -390,20 +409,20 @@ namespace Pucaci.UI
                 "• <b>[T / 5]</b> berubah wujud, <b>[F]</b> wujud gaib (tidak tembus rumah & jembatan).\n" +
                 "• <b>[Klik Kiri / E]</b> cekik korban, <b>[Q]</b> sabotase lampu, <b>[E]</b> perbaiki sesajen.\n\n" +
                 "<color=#8FB3FF><b>MODE MAIN & KONTROL</b></color>\n" +
-                "• <b>PLAY ONLINE</b>: Full Dedicated Server • <b>MULTIPLAYER</b>: Host-Client.\n" +
+                "• <b>PLAY ONLINE</b>: Full Dedicated Server — Buat Private Room atau Gabung via Kode Party (menunggu 4 pemain lengkap).\n" +
                 "• Tekan <b>[Enter]</b> untuk Text Chat • Tekan <b>[ESC]</b> untuk Pengaturan.";
         }
 
         private void OnPlayOnlineClicked()
         {
-            if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
+            if (mabarPanel != null)
+            {
+                OpenPanel(mabarPanel);
+            }
+            else if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
             {
                 ShowPlayOnlineUnavailableNotice("Menghubungkan ke Dedicated Server...");
-                pl.JoinDedicatedServer();
-            }
-            else
-            {
-                ShowPlayOnlineUnavailableNotice("Dedicated Server belum tersedia!");
+                pl.CreateDedicatedPrivateRoom();
             }
         }
 
@@ -460,13 +479,12 @@ namespace Pucaci.UI
         #region Mabar Actions
         private void OnHostClicked()
         {
-            if (mabarStatusText != null) mabarStatusText.text = "Membuat Party Lobby...";
-            multiplayerLauncher.Host();
+            if (mabarStatusText != null) mabarStatusText.text = "Membuat Private Room di Dedicated Server...";
             if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
             {
-                PartyLobbyUI.EnsureInstance().ShowLobby(pl.CurrentPartyCode);
+                pl.CreateDedicatedPrivateRoom();
             }
-            if (!multiplayerLauncher.IsAvailable && mabarStatusText != null)
+            else if (mabarStatusText != null)
             {
                 mabarStatusText.text = "Fitur online belum tersedia.";
             }
@@ -477,12 +495,15 @@ namespace Pucaci.UI
             string code = roomCodeInput != null ? roomCodeInput.text.Trim() : "";
             if (string.IsNullOrEmpty(code))
             {
-                if (mabarStatusText != null) mabarStatusText.text = "<color=#FF6666>Masukkan Party Code teman terlebih dahulu!</color>";
+                if (mabarStatusText != null) mabarStatusText.text = "<color=#FF6666>Masukkan Kode Party teman terlebih dahulu!</color>";
                 return;
             }
-            if (mabarStatusText != null) mabarStatusText.text = $"Menghubungkan ke Party {code}...";
-            multiplayerLauncher.Join(code);
-            if (!multiplayerLauncher.IsAvailable && mabarStatusText != null)
+            if (mabarStatusText != null) mabarStatusText.text = $"Menghubungkan ke Private Room {code.ToUpperInvariant()}...";
+            if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
+            {
+                pl.JoinDedicatedPrivateRoom(code);
+            }
+            else if (mabarStatusText != null)
             {
                 mabarStatusText.text = "Fitur online belum tersedia.";
             }

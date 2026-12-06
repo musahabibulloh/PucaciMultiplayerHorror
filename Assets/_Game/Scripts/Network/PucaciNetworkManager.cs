@@ -24,6 +24,20 @@ namespace Pucaci.Network
         public LobbySlotInfo[] slots;
         public int localConnectionId;
         public int targetPlayers;
+        public string roomCode;
+    }
+
+    public struct RoomActionMessage : NetworkMessage
+    {
+        public bool isCreate;
+        public string roomCode;
+    }
+
+    public struct RoomActionResultMessage : NetworkMessage
+    {
+        public bool success;
+        public string roomCode;
+        public string errorMessage;
     }
 
     public struct ClientLobbyActionMessage : NetworkMessage
@@ -107,8 +121,8 @@ namespace Pucaci.Network
         [Tooltip("Jumlah pemain target maksimal untuk mode multiplayer (Default: 4 pemain)")]
         [SerializeField] private int targetPlayerCount = 4;
 
-        [Tooltip("Jumlah pemain minimal agar game bisa dimulai saat semua Ready (Sementara: 2 pemain)")]
-        [SerializeField] private int minPlayersToStart = 2;
+        [Tooltip("Jumlah pemain minimal agar game bisa dimulai saat semua Ready (Harus lengkap 4 pemain)")]
+        [SerializeField] private int minPlayersToStart = 4;
 
         [Tooltip("Durasi hitung mundur sebelum peran dibagikan setelah pemain lengkap (detik)")]
         [SerializeField] private float countdownDuration = 5.0f;
@@ -123,6 +137,7 @@ namespace Pucaci.Network
         public bool IsMatchStarted => matchStarted;
         public bool IsDedicatedServerMode => NetworkServer.active && !NetworkClient.active;
         public int LocalLobbyConnectionId { get; private set; } = -1;
+        public string ActiveRoomCode { get; private set; } = string.Empty;
 
         public event Action<int, int> OnPlayerCountChanged; // (current, target)
         public event Action<float> OnCountdownTick;         // remaining seconds
@@ -237,8 +252,120 @@ namespace Pucaci.Network
         {
             base.OnStartServer();
             lobbySlots.Clear();
+            ActiveRoomCode = string.Empty;
             NetworkServer.RegisterHandler<ClientLobbyActionMessage>(OnServerReceiveLobbyAction);
             NetworkServer.RegisterHandler<ChatNetworkMessage>(OnServerReceiveChatMessage);
+            NetworkServer.RegisterHandler<RoomActionMessage>(OnServerReceiveRoomAction);
+        }
+
+        private static string GenerateRoomCode()
+        {
+            const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            System.Random rng = new System.Random(Guid.NewGuid().GetHashCode());
+            char[] buf = new char[5];
+            for (int i = 0; i < buf.Length; i++)
+            {
+                buf[i] = chars[rng.Next(chars.Length)];
+            }
+            return new string(buf);
+        }
+
+        private void AddConnectionToLobbySlots(NetworkConnectionToClient conn)
+        {
+            for (int i = 0; i < lobbySlots.Count; i++)
+            {
+                if (lobbySlots[i].connectionId == conn.connectionId) return;
+            }
+
+            bool hasLocalHostPlayer = NetworkClient.active;
+            int[] initialVillagers = { 0, 1, 3, 4 };
+            int preferredChar = (hasLocalHostPlayer && conn.connectionId == 0)
+                ? (int)CharacterSelectionData.CurrentCharacter
+                : initialVillagers[lobbySlots.Count % initialVillagers.Length];
+            if (preferredChar == (int)CharacterType.Kuntilanak) preferredChar = 0;
+
+            int defaultChar = FindFirstAvailableCharacter(preferredChar, conn.connectionId);
+
+            lobbySlots.Add(new LobbySlotInfo
+            {
+                connectionId = conn.connectionId,
+                playerName = (hasLocalHostPlayer && conn.connectionId == 0) ? "Pemain 1 (Host)" : $"Pemain {lobbySlots.Count + 1}",
+                characterIndex = defaultChar,
+                isReady = false,
+                isHost = hasLocalHostPlayer && conn.connectionId == 0
+            });
+        }
+
+        private void OnServerReceiveRoomAction(NetworkConnectionToClient conn, RoomActionMessage msg)
+        {
+            if (conn == null) return;
+
+            if (msg.isCreate)
+            {
+                if (matchStarted || SceneManager.GetActiveScene().name != "MainMenu" || (!string.IsNullOrEmpty(ActiveRoomCode) && lobbySlots.Count > 0))
+                {
+                    conn.Send(new RoomActionResultMessage
+                    {
+                        success = false,
+                        roomCode = string.Empty,
+                        errorMessage = "Server sedang menjalankan room lain! Gabung pakai Kode Party atau tunggu selesai."
+                    });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+
+                ActiveRoomCode = GenerateRoomCode();
+                AddConnectionToLobbySlots(conn);
+                conn.Send(new RoomActionResultMessage { success = true, roomCode = ActiveRoomCode, errorMessage = string.Empty });
+                BroadcastLobbyState();
+                Debug.Log($"<color=#00FFAA>[PucaciNetworkManager] Private Room dibuat: {ActiveRoomCode} (connId={conn.connectionId})</color>");
+            }
+            else
+            {
+                string cleanCode = string.IsNullOrWhiteSpace(msg.roomCode) ? string.Empty : msg.roomCode.Trim().ToUpperInvariant();
+                if (string.IsNullOrEmpty(ActiveRoomCode) || lobbySlots.Count == 0)
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = "Belum ada Private Room aktif. Silakan Buat Private Room!" });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+                if (cleanCode != ActiveRoomCode)
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = $"Kode Party '{cleanCode}' salah atau room tidak ditemukan!" });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+                if (matchStarted || SceneManager.GetActiveScene().name != "MainMenu")
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = "Pertandingan di room ini sudah dimulai!" });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+                if (lobbySlots.Count >= targetPlayerCount)
+                {
+                    conn.Send(new RoomActionResultMessage { success = false, roomCode = string.Empty, errorMessage = $"Private Room penuh ({targetPlayerCount}/{targetPlayerCount})!" });
+                    StartCoroutine(DelayedDisconnectConnection(conn, 0.15f));
+                    return;
+                }
+
+                AddConnectionToLobbySlots(conn);
+                conn.Send(new RoomActionResultMessage { success = true, roomCode = ActiveRoomCode, errorMessage = string.Empty });
+                BroadcastLobbyState();
+                Debug.Log($"<color=#00DDFF>[PucaciNetworkManager] Pemain gabung Private Room {ActiveRoomCode} (connId={conn.connectionId}, total={lobbySlots.Count}/{targetPlayerCount})</color>");
+            }
+        }
+
+        private IEnumerator DelayedDisconnectConnection(NetworkConnectionToClient conn, float delay)
+        {
+            yield return new WaitForSecondsRealtime(delay);
+            if (conn != null && conn.isReady)
+            {
+                conn.Disconnect();
+            }
+            else if (conn != null)
+            {
+                conn.Disconnect();
+            }
         }
 
         private void OnServerReceiveChatMessage(NetworkConnectionToClient conn, ChatNetworkMessage msg)
@@ -292,6 +419,12 @@ namespace Pucaci.Network
         {
             base.OnServerConnect(conn);
 
+            if (IsDedicatedServerMode)
+            {
+                // Pada Dedicated Server, pemain dimasukkan ke lobbySlots setelah RoomActionMessage (Buat/Gabung Private Room)
+                return;
+            }
+
             if (SceneManager.GetActiveScene().name == "MainMenu")
             {
                 if (lobbySlots.Count >= targetPlayerCount)
@@ -300,24 +433,7 @@ namespace Pucaci.Network
                     return;
                 }
 
-                bool hasLocalHostPlayer = NetworkClient.active;
-                int[] initialVillagers = { 0, 1, 3, 4 };
-                int preferredChar = (hasLocalHostPlayer && conn.connectionId == 0)
-                    ? (int)CharacterSelectionData.CurrentCharacter
-                    : initialVillagers[lobbySlots.Count % initialVillagers.Length];
-                if (preferredChar == (int)CharacterType.Kuntilanak) preferredChar = 0;
-
-                int defaultChar = FindFirstAvailableCharacter(preferredChar, conn.connectionId);
-
-                lobbySlots.Add(new LobbySlotInfo
-                {
-                    connectionId = conn.connectionId,
-                    playerName = (hasLocalHostPlayer && conn.connectionId == 0) ? "Pemain 1 (Host)" : $"Pemain {lobbySlots.Count + 1}",
-                    characterIndex = defaultChar,
-                    isReady = false,
-                    isHost = hasLocalHostPlayer && conn.connectionId == 0
-                });
-
+                AddConnectionToLobbySlots(conn);
                 BroadcastLobbyState();
             }
         }
@@ -440,6 +556,7 @@ namespace Pucaci.Network
             if (IsDedicatedServerMode && NetworkServer.connections.Count == 0)
             {
                 matchStarted = false;
+                ActiveRoomCode = string.Empty;
                 ClearAllKerisPickups();
                 ClearAllJamuPickups();
                 if (SceneManager.GetActiveScene().name != "MainMenu")
@@ -645,7 +762,8 @@ namespace Pucaci.Network
                     {
                         slots = snapshot,
                         localConnectionId = conn.connectionId,
-                        targetPlayers = targetPlayerCount
+                        targetPlayers = targetPlayerCount,
+                        roomCode = ActiveRoomCode
                     });
                 }
             }
@@ -734,9 +852,27 @@ namespace Pucaci.Network
             NetworkClient.RegisterHandler<LobbyStateMessage>(msg =>
             {
                 LocalLobbyConnectionId = msg.localConnectionId;
+                if (!string.IsNullOrEmpty(msg.roomCode)) ActiveRoomCode = msg.roomCode;
                 lobbySlots.Clear();
                 if (msg.slots != null) lobbySlots.AddRange(msg.slots);
                 OnLobbyStateChanged?.Invoke(msg.slots);
+            });
+            NetworkClient.RegisterHandler<RoomActionResultMessage>(msg =>
+            {
+                if (msg.success)
+                {
+                    ActiveRoomCode = msg.roomCode;
+                    if (PucaciMultiplayerLauncher.Instance != null)
+                    {
+                        PucaciMultiplayerLauncher.Instance.SetActivePartyCode(msg.roomCode);
+                    }
+                    Pucaci.UI.PartyLobbyUI.EnsureInstance().ShowLobby(msg.roomCode);
+                }
+                else
+                {
+                    OnStatusMessageChanged?.Invoke($"<color=#FF6666>{msg.errorMessage}</color>");
+                    StopClient();
+                }
             });
             NetworkClient.RegisterHandler<MatchCountdownMessage>(msg => OnCountdownTick?.Invoke(msg.remaining));
             NetworkClient.RegisterHandler<ChatNetworkMessage>(msg => OnChatMessageReceived?.Invoke(msg.senderName, msg.text));
@@ -799,6 +935,17 @@ namespace Pucaci.Network
             }
             int savedChar = (int)CharacterSelectionData.CurrentCharacter;
             if (savedChar == (int)CharacterType.Kuntilanak) savedChar = 0;
+
+            if (PucaciMultiplayerLauncher.Instance != null &&
+                PucaciMultiplayerLauncher.Instance.TryConsumePendingRoomAction(out bool isCreateRoom, out string pendingRoomCode))
+            {
+                NetworkClient.Send(new RoomActionMessage
+                {
+                    isCreate = isCreateRoom,
+                    roomCode = pendingRoomCode
+                });
+            }
+
             SendClientCharacter(savedChar);
 
             Debug.Log("<color=#00FF99>[PucaciNetworkManager] Terhubung ke server!</color>");

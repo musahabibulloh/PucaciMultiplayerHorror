@@ -132,10 +132,11 @@ namespace Pucaci.UI
                 HookNetworkEvents();
             }
 
+            bool hasLobbySlots = netMgr != null && netMgr.LobbySlots != null && netMgr.LobbySlots.Count > 0;
             bool networkActive = NetworkServer.active || NetworkClient.active;
-            if (networkActive && !IsLobbyVisible)
+            if (networkActive && hasLobbySlots && !IsLobbyVisible)
             {
-                ShowLobby();
+                ShowLobby(netMgr.ActiveRoomCode);
             }
             else if (!networkActive && IsLobbyVisible)
             {

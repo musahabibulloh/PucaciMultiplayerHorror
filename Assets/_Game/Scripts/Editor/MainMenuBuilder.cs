@@ -1309,7 +1309,7 @@ namespace Pucaci.Editor
                 "• <b>[T / 5]</b> berubah wujud, <b>[F]</b> wujud gaib (tidak tembus rumah & jembatan).\n" +
                 "• <b>[Klik Kiri / E]</b> cekik korban, <b>[Q]</b> sabotase lampu, <b>[E]</b> perbaiki sesajen.\n\n" +
                 "<color=#8FB3FF><b>MODE MAIN & KONTROL</b></color>\n" +
-                "• <b>PLAY ONLINE</b>: Full Dedicated Server • <b>MULTIPLAYER</b>: Host-Client.\n" +
+                "• <b>PLAY ONLINE</b>: Full Dedicated Server — Buat Private Room atau Gabung via Kode Party (menunggu 4 pemain lengkap).\n" +
                 "• Tekan <b>[Enter]</b> untuk Text Chat • Tekan <b>[ESC]</b> untuk Pengaturan.";
 
             GameObject descObj = CreateTMPText(panelObj.transform, "DescText", guideText, 17, TextAlignmentOptions.TopLeft);
