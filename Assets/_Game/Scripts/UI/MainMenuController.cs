@@ -139,23 +139,27 @@ namespace Pucaci.UI
             if (startPlayWithCharacterButton != null) startPlayWithCharacterButton.onClick.AddListener(() => OpenPanel(mabarPanel));
             if (characterSelectBackButton != null) characterSelectBackButton.onClick.AddListener(ReturnToPreviousPanel);
 
-            // Bind Play Online Room Panel (Full Dedicated Server: Public Room & Private Room)
+            // Bind Play Online Room Panel (Full Dedicated Server: Public Party & Private Party)
             if (hostButton != null)
             {
-                CreatePublicRoomButton();
+                SetupPlayOnlinePartyLayout();
                 var hTmp = hostButton.GetComponentInChildren<TMP_Text>(true);
-                if (hTmp != null) hTmp.text = "BUAT PRIVATE ROOM";
+                if (hTmp != null) hTmp.text = "BUAT PRIVATE PARTY";
                 var hLeg = hostButton.GetComponentInChildren<Text>(true);
-                if (hLeg != null) hLeg.text = "BUAT PRIVATE ROOM";
+                if (hLeg != null) hLeg.text = "BUAT PRIVATE PARTY";
                 hostButton.onClick.AddListener(OnHostClicked);
             }
             if (joinButton != null)
             {
                 var jTmp = joinButton.GetComponentInChildren<TMP_Text>(true);
-                if (jTmp != null) jTmp.text = "GABUNG ROOM";
+                if (jTmp != null) jTmp.text = "GABUNG";
                 var jLeg = joinButton.GetComponentInChildren<Text>(true);
-                if (jLeg != null) jLeg.text = "GABUNG ROOM";
+                if (jLeg != null) jLeg.text = "GABUNG";
                 joinButton.onClick.AddListener(OnJoinClicked);
+            }
+            if (roomCodeInput != null && roomCodeInput.placeholder is TMP_Text ph)
+            {
+                ph.text = "Masukkan Kode Private Party...";
             }
             if (soloPracticeButton != null) soloPracticeButton.gameObject.SetActive(false);
             if (mabarBackButton != null) mabarBackButton.onClick.AddListener(ReturnToPreviousPanel);
@@ -201,7 +205,7 @@ namespace Pucaci.UI
                         if (mabarStatusText != null) mabarStatusText.text = msg;
                     };
                 }
-                mabarStatusText.text = "<color=#FFB347><b>PLAY ONLINE (DEDICATED SERVER)</b></color>\n<size=13><color=#8899AA>(Pilih Public Room, Buat Private Room, atau Gabung via Kode Party. Mulai saat 4 pemain lengkap & Siap.)</color></size>";
+                mabarStatusText.text = "<color=#FFB347><b>PILIH MODE PARTY</b></color>\n<size=13><color=#8899AA>Public Party terbuka untuk semua pemain • Private Party memakai Kode Party (4 pemain lengkap).</color></size>";
             }
 
             // Perbarui teks Cara Bermain (Help & Guide) agar sesuai mekanik terbaru
@@ -478,35 +482,73 @@ namespace Pucaci.UI
         }
 
         #region Mabar Actions
-        private void CreatePublicRoomButton()
+        private void SetupPlayOnlinePartyLayout()
         {
             if (hostButton == null || hostButton.transform.parent == null) return;
-            if (hostButton.transform.parent.Find("PublicRoomButton") != null) return;
+            Transform container = hostButton.transform.parent;
 
-            GameObject btnObj = Instantiate(hostButton.gameObject, hostButton.transform.parent);
-            btnObj.name = "PublicRoomButton";
-            btnObj.transform.SetSiblingIndex(hostButton.transform.GetSiblingIndex());
-
-            var img = btnObj.GetComponent<Image>();
-            if (img != null) img.color = new Color(0.12f, 0.45f, 0.36f, 1f);
-
-            var tmp = btnObj.GetComponentInChildren<TMP_Text>(true);
-            if (tmp != null) tmp.text = "PUBLIC ROOM";
-
-            var legacyTxt = btnObj.GetComponentInChildren<Text>(true);
-            if (legacyTxt != null) legacyTxt.text = "PUBLIC ROOM";
-
-            var btn = btnObj.GetComponent<Button>();
-            if (btn != null)
+            // Ubah header MABAR (MULTIPLAYER) menjadi PLAY ONLINE
+            var headerTf = container.Find("Header");
+            if (headerTf != null)
             {
-                btn.onClick.RemoveAllListeners();
-                btn.onClick.AddListener(OnPublicRoomClicked);
+                var headerTmp = headerTf.GetComponent<TMP_Text>();
+                if (headerTmp != null) headerTmp.text = "PLAY ONLINE";
             }
+
+            // Tambahkan pemisah label PUBLIC PARTY dan tombol Public Party
+            if (container.Find("PublicPartyHeader") == null)
+            {
+                CreatePartySectionLabel(container, "PublicPartyHeader", "— PUBLIC PARTY (TERBUKA) —", new Color(0.29f, 0.87f, 0.50f, 1f), hostButton.transform.GetSiblingIndex());
+            }
+
+            if (container.Find("PublicRoomButton") == null)
+            {
+                GameObject btnObj = Instantiate(hostButton.gameObject, container);
+                btnObj.name = "PublicRoomButton";
+                btnObj.transform.SetSiblingIndex(hostButton.transform.GetSiblingIndex());
+
+                var img = btnObj.GetComponent<Image>();
+                if (img != null) img.color = new Color(0.12f, 0.45f, 0.36f, 1f);
+
+                var tmp = btnObj.GetComponentInChildren<TMP_Text>(true);
+                if (tmp != null) tmp.text = "GABUNG PUBLIC PARTY";
+
+                var legacyTxt = btnObj.GetComponentInChildren<Text>(true);
+                if (legacyTxt != null) legacyTxt.text = "GABUNG PUBLIC PARTY";
+
+                var btn = btnObj.GetComponent<Button>();
+                if (btn != null)
+                {
+                    btn.onClick.RemoveAllListeners();
+                    btn.onClick.AddListener(OnPublicRoomClicked);
+                }
+            }
+
+            // Tambahkan pemisah label PRIVATE PARTY tepat di atas tombol Buat Private Party
+            if (container.Find("PrivatePartyHeader") == null)
+            {
+                CreatePartySectionLabel(container, "PrivatePartyHeader", "— PRIVATE PARTY (PAKAI KODE) —", new Color(0.98f, 0.80f, 0.08f, 1f), hostButton.transform.GetSiblingIndex());
+            }
+        }
+
+        private void CreatePartySectionLabel(Transform parent, string objName, string text, Color color, int siblingIndex)
+        {
+            var labelObj = new GameObject(objName, typeof(RectTransform), typeof(TextMeshProUGUI));
+            labelObj.transform.SetParent(parent, false);
+            labelObj.transform.SetSiblingIndex(siblingIndex);
+            var rt = labelObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(460f, 22f);
+            var tmp = labelObj.GetComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.fontSize = 13f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.Center;
         }
 
         private void OnPublicRoomClicked()
         {
-            if (mabarStatusText != null) mabarStatusText.text = "Menghubungkan ke Public Room...";
+            if (mabarStatusText != null) mabarStatusText.text = "Menghubungkan ke Public Party...";
             if (multiplayerLauncher is Pucaci.Network.PucaciMultiplayerLauncher pl)
             {
                 pl.JoinDedicatedPublicRoom();

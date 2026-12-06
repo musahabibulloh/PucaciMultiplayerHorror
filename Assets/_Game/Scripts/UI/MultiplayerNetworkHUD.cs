@@ -44,6 +44,10 @@ namespace Pucaci.UI
         private readonly List<string> messageHistory = new List<string>();
         private PucaciNetworkManager subscribedNetManager;
 
+        // Waiting for Players Overlay
+        private GameObject waitingBannerObj;
+        private TextMeshProUGUI waitingBannerText;
+
         public static MultiplayerNetworkHUD EnsureInstance()
         {
             if (Instance != null) return Instance;
@@ -75,6 +79,7 @@ namespace Pucaci.UI
             if (subscribedNetManager != null)
             {
                 subscribedNetManager.OnChatMessageReceived -= HandleChatMessageReceived;
+                subscribedNetManager.OnGameplayLoadSync -= HandleGameplayLoadSync;
                 subscribedNetManager = null;
             }
             if (Instance == this) Instance = null;
@@ -96,11 +101,13 @@ namespace Pucaci.UI
                 if (subscribedNetManager != null)
                 {
                     subscribedNetManager.OnChatMessageReceived -= HandleChatMessageReceived;
+                    subscribedNetManager.OnGameplayLoadSync -= HandleGameplayLoadSync;
                 }
                 subscribedNetManager = mgr;
                 if (subscribedNetManager != null)
                 {
                     subscribedNetManager.OnChatMessageReceived += HandleChatMessageReceived;
+                    subscribedNetManager.OnGameplayLoadSync += HandleGameplayLoadSync;
                 }
             }
         }
@@ -245,6 +252,23 @@ namespace Pucaci.UI
             Cursor.visible = false;
         }
 
+        private void HandleGameplayLoadSync(int readyCount, int totalCount, bool started)
+        {
+            if (waitingBannerObj == null) return;
+            if (started)
+            {
+                waitingBannerObj.SetActive(false);
+            }
+            else
+            {
+                waitingBannerObj.SetActive(true);
+                if (waitingBannerText != null)
+                {
+                    waitingBannerText.text = $"MENUNGGU PEMAIN LAIN MASUK KE GAME ({readyCount}/{totalCount})...";
+                }
+            }
+        }
+
         private void HandleChatMessageReceived(string senderName, string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
@@ -308,8 +332,41 @@ namespace Pucaci.UI
                 gameObject.AddComponent<GraphicRaycaster>();
             }
 
-            BuildPingIndicator();
+            // Indikator ping disembunyikan sesuai permintaan
             BuildChatPanel();
+            BuildWaitingBanner();
+        }
+
+        private void BuildWaitingBanner()
+        {
+            waitingBannerObj = new GameObject("WaitingPlayersBanner", typeof(RectTransform), typeof(Image));
+            waitingBannerObj.transform.SetParent(transform, false);
+            var rt = waitingBannerObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.78f);
+            rt.anchorMax = new Vector2(0.5f, 0.78f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(560f, 48f);
+
+            var bg = waitingBannerObj.GetComponent<Image>();
+            bg.color = new Color(0.06f, 0.08f, 0.14f, 0.88f);
+            bg.raycastTarget = false;
+
+            var txtObj = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+            txtObj.transform.SetParent(waitingBannerObj.transform, false);
+            var trt = txtObj.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.sizeDelta = Vector2.zero;
+
+            waitingBannerText = txtObj.GetComponent<TextMeshProUGUI>();
+            waitingBannerText.fontSize = 18f;
+            waitingBannerText.fontStyle = FontStyles.Bold;
+            waitingBannerText.color = new Color(0.98f, 0.80f, 0.08f, 1f);
+            waitingBannerText.alignment = TextAlignmentOptions.Center;
+            waitingBannerText.raycastTarget = false;
+
+            waitingBannerObj.SetActive(false);
         }
 
         private void BuildPingIndicator()

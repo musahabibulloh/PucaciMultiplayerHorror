@@ -230,18 +230,28 @@ namespace Pucaci.UI
                 titleCountText.text = $"PARTY LOBBY  <color=#FFB347>({count} / {target})</color>";
             }
 
-            if (string.IsNullOrEmpty(currentPartyCode) &&
+            if (netMgr != null && !string.IsNullOrEmpty(netMgr.ActiveRoomCode))
+            {
+                currentPartyCode = netMgr.ActiveRoomCode;
+            }
+            else if (string.IsNullOrEmpty(currentPartyCode) &&
                 PucaciMultiplayerLauncher.Instance != null &&
                 !string.IsNullOrEmpty(PucaciMultiplayerLauncher.Instance.CurrentPartyCode))
             {
                 currentPartyCode = PucaciMultiplayerLauncher.Instance.CurrentPartyCode;
             }
 
+            bool isPublicParty = string.Equals(currentPartyCode, "PUBLIC", System.StringComparison.OrdinalIgnoreCase);
+
             if (partyCodeText != null)
             {
-                if (!string.IsNullOrEmpty(currentPartyCode))
+                if (isPublicParty)
                 {
-                    partyCodeText.text = $"KODE PARTY: <color=#FFB347><b>{currentPartyCode}</b></color>";
+                    partyCodeText.text = "<color=#4ADE80><b>PUBLIC PARTY</b></color>  <size=14><color=#CBD5E1>(Terbuka untuk semua)</color></size>";
+                }
+                else if (!string.IsNullOrEmpty(currentPartyCode))
+                {
+                    partyCodeText.text = $"<color=#FACC15><b>PRIVATE PARTY</b></color> • KODE: <color=#FFB347><b>{currentPartyCode}</b></color>";
                 }
                 else if (Mirror.NetworkClient.isConnected || Mirror.NetworkServer.active)
                 {
@@ -258,7 +268,7 @@ namespace Pucaci.UI
             }
             if (copyCodeButton != null)
             {
-                copyCodeButton.gameObject.SetActive(!string.IsNullOrEmpty(currentPartyCode));
+                copyCodeButton.gameObject.SetActive(!isPublicParty && !string.IsNullOrEmpty(currentPartyCode));
             }
 
             int readyCount = 0;

@@ -106,6 +106,13 @@ namespace Pucaci.Network
         public string text;
     }
 
+    public struct GameplayLoadSyncMessage : NetworkMessage
+    {
+        public int readyCount;
+        public int totalCount;
+        public bool started;
+    }
+
     /// <summary>
     /// Custom NetworkManager untuk Pucaci Horror Multiplayer:
     /// - Arsitektur Host-Client 100% gratis (Mirror + KCP UDP / LAN / VPN / Playit)
@@ -148,6 +155,7 @@ namespace Pucaci.Network
         public event Action<string> OnStatusMessageChanged;
         public event Action<LobbySlotInfo[]> OnLobbyStateChanged;
         public event Action<string, string> OnChatMessageReceived;
+        public event Action<int, int, bool> OnGameplayLoadSync;
 
         private readonly List<PlayerRoleManager> connectedPlayers = new List<PlayerRoleManager>();
         public IReadOnlyList<PlayerRoleManager> ConnectedPlayers => connectedPlayers;
@@ -217,6 +225,8 @@ namespace Pucaci.Network
                 swt.sslEnabled = false;
                 swt.clientUseWss = false;
                 swt.noDelay = true;
+                swt.receiveTimeout = 45000;
+                swt.sendTimeout = 10000;
                 transport = swt;
                 Transport.active = swt;
             }
@@ -229,6 +239,12 @@ namespace Pucaci.Network
         {
             base.Update();
             ServerUpdateJamuPickups();
+
+            if (NetworkClient.active && NetworkClient.isConnected && !NetworkClient.ready &&
+                SceneManager.GetActiveScene().name == "Gameplay" && loadingSceneAsync == null)
+            {
+                NetworkClient.Ready();
+            }
 
             // Host Debug/Testing Shortcut: Tekan F5 untuk paksa mulai pertandingan sekarang (bisa tes dengan 1 atau 2 player)
             if (NetworkServer.active && !matchStarted)
@@ -692,35 +708,73 @@ namespace Pucaci.Network
         {
             int expectedPlayers = GetExpectedGameplayPlayerCount();
             float waited = 0f;
-            while (waited < 12.0f)
+            float nextBroadcastTime = 0f;
+            bool allEntered = false;
+
+            while (waited < 60.0f)
             {
-                bool allConnectionsReady = NetworkServer.connections.Count > 0;
+                int readyCount = 0;
+                int totalConns = NetworkServer.connections.Count;
+                bool allConnectionsReady = totalConns >= expectedPlayers;
+
                 foreach (var conn in NetworkServer.connections.Values)
                 {
                     if (conn == null || !conn.isReady)
                     {
                         allConnectionsReady = false;
-                        break;
+                        continue;
                     }
                     if (conn.identity == null)
                     {
                         SpawnGameplayPlayerForConnection(conn);
                     }
-                    if (conn.identity == null)
+                    if (conn.identity != null)
+                    {
+                        readyCount++;
+                    }
+                    else
                     {
                         allConnectionsReady = false;
-                        break;
                     }
                 }
 
                 var spawned = FindObjectsOfType<PlayerRoleManager>();
-                if (allConnectionsReady && spawned != null && spawned.Length >= expectedPlayers && spawned.Length >= NetworkServer.connections.Count)
+                if (allConnectionsReady && spawned != null && spawned.Length >= expectedPlayers && readyCount >= totalConns)
                 {
+                    allEntered = true;
                     break;
                 }
+
+                if (waited >= nextBroadcastTime)
+                {
+                    nextBroadcastTime = waited + 0.4f;
+                    NetworkServer.SendToAll(new GameplayLoadSyncMessage
+                    {
+                        readyCount = readyCount,
+                        totalCount = Mathf.Max(expectedPlayers, totalConns),
+                        started = false
+                    });
+                }
+
                 yield return new WaitForSeconds(0.1f);
                 waited += 0.1f;
             }
+
+            if (!allEntered)
+            {
+                Debug.LogWarning("[PucaciNetworkManager] Timeout menunggu semua pemain masuk Gameplay. Membatalkan match dan kembali ke Lobby.");
+                NetworkServer.SendToAll(new GameplayLoadSyncMessage { readyCount = 0, totalCount = expectedPlayers, started = true });
+                matchStarted = false;
+                ServerChangeScene("MainMenu");
+                yield break;
+            }
+
+            NetworkServer.SendToAll(new GameplayLoadSyncMessage
+            {
+                readyCount = expectedPlayers,
+                totalCount = expectedPlayers,
+                started = true
+            });
 
             yield return new WaitForSeconds(0.3f);
             StartMatchWithRoles();
@@ -910,10 +964,12 @@ namespace Pucaci.Network
                 }
             });
             NetworkClient.RegisterHandler<MatchCountdownMessage>(msg => OnCountdownTick?.Invoke(msg.remaining));
+            NetworkClient.RegisterHandler<GameplayLoadSyncMessage>(msg => OnGameplayLoadSync?.Invoke(msg.readyCount, msg.totalCount, msg.started));
             NetworkClient.RegisterHandler<ChatNetworkMessage>(msg => OnChatMessageReceived?.Invoke(msg.senderName, msg.text));
             NetworkClient.RegisterHandler<MatchStartedMessage>(msg =>
             {
                 matchStarted = true;
+                OnGameplayLoadSync?.Invoke(targetPlayerCount, targetPlayerCount, true);
                 if (Pucaci.Gameplay.SesajenManager.Instance != null)
                 {
                     Pucaci.Gameplay.SesajenManager.Instance.SyncMatchStartFromNetwork(msg.matchStartNetworkTime);
@@ -954,11 +1010,11 @@ namespace Pucaci.Network
 
         public override void OnClientSceneChanged()
         {
-            if (!NetworkClient.ready)
+            base.OnClientSceneChanged();
+            if (NetworkClient.isConnected && !NetworkClient.ready)
             {
                 NetworkClient.Ready();
             }
-            base.OnClientSceneChanged();
         }
 
         public override void OnClientConnect()
@@ -992,9 +1048,15 @@ namespace Pucaci.Network
         {
             base.OnClientDisconnect();
             Debug.LogWarning("[PucaciNetworkManager] Terputus dari server.");
-            OnStatusMessageChanged?.Invoke("Koneksi ke host terputus.");
+            OnStatusMessageChanged?.Invoke("Koneksi ke server terputus.");
             matchStarted = false;
             connectedPlayers.Clear();
+            if (SceneManager.GetActiveScene().name == "Gameplay")
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                SceneManager.LoadScene("MainMenu");
+            }
         }
 
         public override void OnClientError(TransportError error, string reason)

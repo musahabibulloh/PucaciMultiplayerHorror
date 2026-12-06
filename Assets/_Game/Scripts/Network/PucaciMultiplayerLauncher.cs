@@ -25,6 +25,8 @@ namespace Pucaci.Network
 
         [Header("Configuration")]
         public const string OfficialDedicatedServerUrl = "wss://pucaci-server-production.up.railway.app";
+        public const string OfficialPublicServerUrl = "wss://pucaci-server-production.up.railway.app";
+        public const string OfficialPrivateServerUrl = "wss://pucaci-private-server-production.up.railway.app";
         [SerializeField] private ushort defaultPort = 7777;
         [SerializeField] private bool useUnityRelay = true;
 
@@ -147,7 +149,7 @@ namespace Pucaci.Network
             pendingRoomPublic = true;
             pendingRoomCreate = false;
             pendingRoomCode = string.Empty;
-            JoinDedicatedServer();
+            JoinDedicatedServer(OfficialPublicServerUrl);
         }
 
         public void CreateDedicatedPrivateRoom()
@@ -156,7 +158,7 @@ namespace Pucaci.Network
             pendingRoomPublic = false;
             pendingRoomCreate = true;
             pendingRoomCode = string.Empty;
-            JoinDedicatedServer();
+            JoinDedicatedServer(OfficialPrivateServerUrl);
         }
 
         public void JoinDedicatedPrivateRoom(string roomCode)
@@ -165,7 +167,7 @@ namespace Pucaci.Network
             pendingRoomPublic = false;
             pendingRoomCreate = false;
             pendingRoomCode = string.IsNullOrWhiteSpace(roomCode) ? string.Empty : roomCode.Trim().ToUpperInvariant();
-            JoinDedicatedServer();
+            JoinDedicatedServer(OfficialPrivateServerUrl);
         }
 
         public void JoinDedicatedServer(string overrideAddress = null)
@@ -322,8 +324,8 @@ namespace Pucaci.Network
                 }
             }
 
-            SetStatus($"Menghubungkan ke Server ({host}:{port})...");
-            Debug.Log($"<color=#00DDFF>[PucaciMultiplayerLauncher] Menghubungkan via WebSocket {(useWss ? "wss" : "ws")}://{host}:{port}</color>");
+            SetStatus("Menghubungkan ke Server Pucaci...");
+            Debug.Log("[PucaciMultiplayerLauncher] Menghubungkan ke Dedicated Server...");
 
             try
             {
@@ -334,6 +336,8 @@ namespace Pucaci.Network
                     swt.sslEnabled = false;
                     swt.clientUseWss = useWss;
                     swt.noDelay = true;
+                    swt.receiveTimeout = 45000;
+                    swt.sendTimeout = 10000;
                     swt.clientWebsocketSettings.ClientPortOption = Mirror.SimpleWeb.WebsocketPortOption.SpecifyPort;
                     swt.clientWebsocketSettings.CustomClientPort = port;
                     SetActiveTransport(swt);
