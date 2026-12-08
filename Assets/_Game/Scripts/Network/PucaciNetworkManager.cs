@@ -231,6 +231,9 @@ namespace Pucaci.Network
                 Transport.active = swt;
             }
 
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = 10; // Hemat CPU saat server idle (0 pemain)
+
             Debug.Log($"[PucaciNetworkManager] Memulai Dedicated Server di port {listenPort} via {transport.GetType().Name}...");
             StartServer();
         }
@@ -471,6 +474,7 @@ namespace Pucaci.Network
 
             if (IsDedicatedServerMode)
             {
+                Application.targetFrameRate = 30;
                 // Pada Dedicated Server, pemain dimasukkan ke lobbySlots setelah RoomActionMessage (Buat/Gabung Private Room)
                 return;
             }
@@ -605,6 +609,7 @@ namespace Pucaci.Network
 
             if (IsDedicatedServerMode && NetworkServer.connections.Count == 0)
             {
+                Application.targetFrameRate = 10;
                 matchStarted = false;
                 ActiveRoomCode = string.Empty;
                 IsCurrentRoomPublic = false;
@@ -636,6 +641,11 @@ namespace Pucaci.Network
             }
             else if (sceneName == "MainMenu")
             {
+                if (IsDedicatedServerMode)
+                {
+                    Resources.UnloadUnusedAssets();
+                    GC.Collect();
+                }
                 matchStarted = false;
                 connectedPlayers.Clear();
                 ClearAllKerisPickups();
